@@ -40,6 +40,16 @@ WAKE_WORD = "hey_jarvis"  # Built-in options: "hey_jarvis", "alexa", "hey_mycrof
 WAKE_WORD_THRESHOLD = 0.5
 
 
+# Silero VAD Gating
+VAD_CHUNK_SIZE = 512           # 32ms at 16 kHz (required by Silero VAD v5)
+VAD_THRESHOLD = 0.5            # Speech probability threshold
+MIN_SPEECH_DURATION = 0.35     # Seconds of speech required (blocks clicks/coughs)
+END_OF_SPEECH_SILENCE = 1.0    # Trailing silence before stopping recording
+
+# Local Dismiss Words (bypass LLM completely)
+DISMISS_PHRASES = {"no", "no.", "nothing", "nothing.", "cancel", "go to sleep", "never mind"}
+
+
 class Secrets(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",

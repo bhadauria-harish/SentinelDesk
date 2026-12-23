@@ -1,0 +1,124 @@
+import asyncio
+import io
+import queue
+import tempfile
+import time
+from pathlib import Path
+import torch
+
+import edge_tts
+import numpy as np
+import sounddevice as sd
+import soundfile as sf
+from groq import Groq
+from silero_vad import load_silero_vad
+
+from os_agent import config
+
+
+class AudioIO:
+    """Handles VAD-gated recording, Groq Whisper STT, local WAV playback, and edge-tts."""
+
+    def __init__(self) -> None:
+        self._vad = load_silero_vad(onnx=True)
+        self._groq = Groq(api_key=config.get_secrets().groq_api_key)
+
+    def play_wav(self, path: Path) -> None:
+        """Plays a local WAV file synchronously (mic stream is closed during playback)."""
+        data, sr = sf.read(path)
+        sd.play(data, sr)
+        sd.wait()
+
+    def speak(self, text: str) -> None:
+        """Synthesizes text with edge-tts and plays it synchronously."""
+        if not text.strip():
+            return
+
+        async def _synth(out_path: str) -> None:
+            communicate = edge_tts.Communicate(text=text, voice=config.TTS_VOICE)
+            await communicate.save(out_path)
+
+        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+
+        try:
+            asyncio.run(_synth(str(tmp_path)))
+            data, sr = sf.read(tmp_path)
+            sd.play(data, sr)
+            sd.wait()
+        finally:
+            tmp_path.unlink(missing_ok=True)
+
+    def record_speech(self, timeout_seconds: float) -> bytes | None:
+        """
+        Listens with Silero VAD up to `timeout_seconds`.
+        Returns 16 kHz mono WAV bytes if valid speech is detected, else None (zero API cost).
+        """
+        device_info = sd.query_devices(config.MIC_DEVICE_INDEX, "input")
+        native_sr = int(device_info["default_samplerate"])
+        native_blocksize = int(round(config.VAD_CHUNK_SIZE * native_sr / config.SAMPLE_RATE))
+        chunk_duration = config.VAD_CHUNK_SIZE / config.SAMPLE_RATE  # 0.032s
+
+        audio_queue: queue.Queue[np.ndarray] = queue.Queue()
+
+        def _callback(indata: np.ndarray, frames: int, time_info, status) -> None:
+            if status:
+                print(f"[audio_io] audio status: {status}")
+            audio_queue.put(indata[:, 0].copy())
+
+        self._vad.reset_states()
+        recorded_chunks: list[np.ndarray] = []
+        speech_started = False
+        speech_duration = 0.0
+        silence_duration = 0.0
+        start_time = time.monotonic()
+
+        with sd.InputStream(
+            device=config.MIC_DEVICE_INDEX,
+            samplerate=native_sr,
+            channels=config.CHANNELS,
+            dtype="float32",
+            blocksize=native_blocksize,
+            callback=_callback,
+        ):
+            while True:
+                if not speech_started and (time.monotonic() - start_time) >= timeout_seconds:
+                    return None
+
+                chunk = audio_queue.get()
+
+                if native_sr != config.SAMPLE_RATE:
+                    x_old = np.linspace(0, 1, len(chunk), endpoint=False)
+                    x_new = np.linspace(0, 1, config.VAD_CHUNK_SIZE, endpoint=False)
+                    chunk = np.interp(x_new, x_old, chunk).astype(np.float32)
+
+                speech_prob = float(self._vad(torch.from_numpy(chunk), config.SAMPLE_RATE).item())
+
+                if speech_prob >= config.VAD_THRESHOLD:
+                    speech_started = True
+                    speech_duration += chunk_duration
+                    silence_duration = 0.0
+                    recorded_chunks.append(chunk)
+                elif speech_started:
+                    silence_duration += chunk_duration
+                    recorded_chunks.append(chunk)
+                    if silence_duration >= config.END_OF_SPEECH_SILENCE:
+                        break
+
+        if speech_duration < config.MIN_SPEECH_DURATION:
+            return None
+
+        audio_array = np.concatenate(recorded_chunks)
+        buffer = io.BytesIO()
+        sf.write(buffer, audio_array, config.SAMPLE_RATE, format="WAV", subtype="PCM_16")
+        return buffer.getvalue()
+
+    def transcribe(self, wav_bytes: bytes) -> str:
+        """Sends recorded WAV bytes to Groq Whisper and returns the transcript."""
+        response = self._groq.audio.transcriptions.create(
+            file=("command.wav", wav_bytes),
+            model=config.STT_MODEL,
+            language="en",
+            response_format="text",
+        )
+        return str(response).strip()
