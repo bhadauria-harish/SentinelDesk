@@ -1,0 +1,14 @@
+# Python & uv
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# Secrets & Runtime Data
+.env
+credentials/
+logs/
