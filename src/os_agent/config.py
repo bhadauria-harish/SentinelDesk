@@ -3,35 +3,40 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Project root (voice-os-agent/)
+BASE_DIR = Path(__file__).resolve().parents[2]
 
-class Settings(BaseSettings):
+# Models
+STT_MODEL = "whisper-large-v3-turbo"
+ROUTER_MODEL = "openai/gpt-oss-20b"
+PLANNER_MODEL = "openai/gpt-oss-120b"
+
+# Voice Timers & Audio Settings
+PRIMARY_LISTEN_TIMEOUT = 10.0  # seconds
+FINAL_LISTEN_TIMEOUT = 5.0     # seconds
+FOLLOWUP_WINDOW = 6.0          # seconds
+DUCK_VOLUME_LEVEL = 0.15       # 15% background volume on wake
+
+# Paths
+AUDIO_ASSETS_DIR = BASE_DIR / "assets" / "audio"
+CREDENTIALS_DIR = BASE_DIR / "credentials"
+LOGS_DIR = BASE_DIR / "logs"
+
+GMAIL_CREDENTIALS_PATH = CREDENTIALS_DIR / "credentials.json"
+GMAIL_TOKEN_PATH = CREDENTIALS_DIR / "token.json"
+VISION_GAPS_LOG = LOGS_DIR / "vision_gaps.jsonl"
+
+
+class Secrets(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=BASE_DIR / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )
 
-    # Cloud APIs
     groq_api_key: str = Field(..., min_length=1)
-
-    # Models
-    stt_model: str = "whisper-large-v3-turbo"
-    router_model: str = "openai/gpt-oss-20b"
-    planner_model: str = "openai/gpt-oss-120b"
-
-    # Voice Timers (seconds)
-    primary_listen_timeout: float = Field(default=10.0, gt=0)
-    final_listen_timeout: float = Field(default=5.0, gt=0)
-    followup_window: float = Field(default=6.0, gt=0)
-    duck_volume_level: float = Field(default=0.15, ge=0.0, le=1.0)
-
-    # Paths
-    audio_assets_dir: Path = Path("assets/audio")
-    gmail_credentials_path: Path = Path("credentials/credentials.json")
-    gmail_token_path: Path = Path("credentials/token.json")
-    vision_gaps_log: Path = Path("logs/vision_gaps.jsonl")
 
 
 @lru_cache
-def get_settings() -> Settings:
-    return Settings()
+def get_secrets() -> Secrets:
+    return Secrets()
