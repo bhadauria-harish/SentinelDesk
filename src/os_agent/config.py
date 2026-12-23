@@ -10,6 +10,7 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 STT_MODEL = "whisper-large-v3-turbo"
 ROUTER_MODEL = "openai/gpt-oss-20b"
 PLANNER_MODEL = "openai/gpt-oss-120b"
+TTS_VOICE = "en-US-JennyNeural"
 
 # Voice Timers & Audio Settings
 PRIMARY_LISTEN_TIMEOUT = 10.0  # seconds
@@ -21,6 +22,8 @@ DUCK_VOLUME_LEVEL = 0.15       # 15% background volume on wake
 AUDIO_ASSETS_DIR = BASE_DIR / "assets" / "audio"
 CREDENTIALS_DIR = BASE_DIR / "credentials"
 LOGS_DIR = BASE_DIR / "logs"
+YES_SIR_WAV = AUDIO_ASSETS_DIR / "yes_sir.wav"
+ANY_WORK_WAV = AUDIO_ASSETS_DIR / "any_work.wav"
 
 GMAIL_CREDENTIALS_PATH = CREDENTIALS_DIR / "credentials.json"
 GMAIL_TOKEN_PATH = CREDENTIALS_DIR / "token.json"
