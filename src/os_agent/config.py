@@ -29,6 +29,16 @@ GMAIL_CREDENTIALS_PATH = CREDENTIALS_DIR / "credentials.json"
 GMAIL_TOKEN_PATH = CREDENTIALS_DIR / "token.json"
 VISION_GAPS_LOG = LOGS_DIR / "vision_gaps.jsonl"
 
+# Audio Capture (openWakeWord + Silero VAD standard)
+SAMPLE_RATE = 16000
+CHANNELS = 1
+WAKE_CHUNK_SIZE = 1280  # 80ms at 16 kHz
+MIC_DEVICE_INDEX = 3
+
+# Wake Word
+WAKE_WORD = "hey_jarvis"  # Built-in options: "hey_jarvis", "alexa", "hey_mycroft"
+WAKE_WORD_THRESHOLD = 0.5
+
 
 class Secrets(BaseSettings):
     model_config = SettingsConfigDict(

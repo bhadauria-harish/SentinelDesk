@@ -6,10 +6,13 @@ readme = "README.md"
 authors = [
     { name = "bhadauria-harish", email = "bhadauriaharish93404@gmail.com" }
 ]
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 dependencies = [
     "comtypes>=1.5.1",
     "edge-tts>=7.4.2",
+    "numpy>=2.5.5",
+    "onnxruntime>=1.32.0",
+    "openwakeword",
     "pycaw>=20260927",
     "pydantic-settings>=2.16.4",
     "python-dotenv>=1.2.4",
@@ -29,3 +32,6 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.8",
 ]
+
+[tool.uv.sources]
+openwakeword = { git = "https://github.com/dscripka/openWakeWord.git" }
