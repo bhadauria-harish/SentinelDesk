@@ -1,5 +1,5 @@
 from pathlib import Path
-
+import os
 from langchain_core.tools import tool
 
 from os_agent import config
@@ -85,5 +85,19 @@ def create_folder(folder_name: str, parent_folder: str = "Desktop") -> str:
     new_dir.mkdir(parents=True, exist_ok=False)
     return f"Created folder '{new_dir.name}' in {parent.name}."
 
+@tool
+def open_folder(folder: str = "Downloads") -> str:
+    """Open an approved folder (Desktop, Documents, or Downloads) directly in File Explorer."""
+    try:
+        target = _resolve_approved_path(folder)
+    except PermissionError as exc:
+        return str(exc)
 
-FILE_TOOLS = [list_files, search_files, create_folder]
+    if not target.exists() or not target.is_dir():
+        return f"Folder '{folder}' does not exist."
+
+    os.startfile(str(target))
+    return f"Opened {target.name} in File Explorer."
+
+
+FILE_TOOLS = [list_files, search_files, create_folder, open_folder]
