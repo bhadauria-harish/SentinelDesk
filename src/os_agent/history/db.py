@@ -104,19 +104,20 @@ class ActionHistoryDB:
         args: dict[str, Any] | None,
         permission_level: str,
         workflow_id: str | None = None,
+        execution_id: str | None = None,
     ) -> str:
-        """Creates a new `pending` execution record and returns its execution_id."""
-        execution_id = str(uuid.uuid4())
+        """Creates a `pending` execution record (idempotent if execution_id is reused)."""
+        exec_id = execution_id or str(uuid.uuid4())
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO executions (
+                INSERT OR IGNORE INTO executions (
                     execution_id, workflow_id, tool_name, redacted_args,
                     permission_level, status, started_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    execution_id,
+                    exec_id,
                     workflow_id,
                     tool_name,
                     json.dumps(redact_args(args)),
@@ -125,7 +126,7 @@ class ActionHistoryDB:
                     _utc_now(),
                 ),
             )
-        return execution_id
+        return exec_id
 
     def get_execution(self, execution_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:

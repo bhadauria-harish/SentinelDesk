@@ -19,8 +19,13 @@ class VoiceState(Enum):
 class VoiceStateMachine:
     """Runs the always-on voice loop and passes transcribed commands to `on_command`."""
 
-    def __init__(self, on_command: Callable[[str], str]) -> None:
+    def __init__(
+        self,
+        on_command: Callable[[str], str],
+        on_session_end: Callable[[], None] | None = None,
+    ) -> None:
         self.on_command = on_command
+        self.on_session_end = on_session_end
         self.wake_listener = WakeWordListener()
         self.audio_io = AudioIO()
         self.ducker = AudioDucker()
@@ -50,35 +55,39 @@ class VoiceStateMachine:
         print(f"[GREET] Wake word detected (score={score:.2f})")
 
         with self.ducker:
-            # 1. GREET
-            self.audio_io.play_wav(config.YES_SIR_WAV)
+            try:
+                # 1. GREET
+                self.audio_io.play_wav(config.YES_SIR_WAV)
 
-            # 2. LISTEN_PRIMARY (10s)
-            print(f"[LISTEN_PRIMARY] Waiting up to {config.PRIMARY_LISTEN_TIMEOUT}s...")
-            transcript = self._capture_and_transcribe(config.PRIMARY_LISTEN_TIMEOUT)
+                # 2. LISTEN_PRIMARY (10s)
+                print(f"[LISTEN_PRIMARY] Waiting up to {config.PRIMARY_LISTEN_TIMEOUT}s...")
+                transcript = self._capture_and_transcribe(config.PRIMARY_LISTEN_TIMEOUT)
 
-            # 3. NUDGE + LISTEN_FINAL (5s) if primary timed out
-            if transcript is None:
-                print("[NUDGE] No speech detected. Playing nudge...")
-                self.audio_io.play_wav(config.ANY_WORK_WAV)
+                # 3. NUDGE + LISTEN_FINAL (5s) if primary timed out
+                if transcript is None:
+                    print("[NUDGE] No speech detected. Playing nudge...")
+                    self.audio_io.play_wav(config.ANY_WORK_WAV)
 
-                print(f"[LISTEN_FINAL] Waiting up to {config.FINAL_LISTEN_TIMEOUT}s...")
-                transcript = self._capture_and_transcribe(config.FINAL_LISTEN_TIMEOUT)
+                    print(f"[LISTEN_FINAL] Waiting up to {config.FINAL_LISTEN_TIMEOUT}s...")
+                    transcript = self._capture_and_transcribe(config.FINAL_LISTEN_TIMEOUT)
 
-            if transcript is None or self._is_dismiss(transcript):
-                print("[SLEEP] Dismissed or silent. Restoring audio.")
-                return
-
-            self._handle_command(transcript)
-
-            # 4. FOLLOWUP loop (6s window, no "yes sir" repeat)
-            while True:
-                print(f"[FOLLOWUP] Listening for {config.FOLLOWUP_WINDOW}s...")
-                followup = self._capture_and_transcribe(config.FOLLOWUP_WINDOW)
-                if followup is None or self._is_dismiss(followup):
-                    print("[SLEEP] Follow-up window closed. Restoring audio.")
+                if transcript is None or self._is_dismiss(transcript):
+                    print("[SLEEP] Dismissed or silent. Restoring audio.")
                     return
-                self._handle_command(followup)
+
+                self._handle_command(transcript)
+
+                # 4. FOLLOWUP loop (6s window, no "yes sir" repeat)
+                while True:
+                    print(f"[FOLLOWUP] Listening for {config.FOLLOWUP_WINDOW}s...")
+                    followup = self._capture_and_transcribe(config.FOLLOWUP_WINDOW)
+                    if followup is None or self._is_dismiss(followup):
+                        print("[SLEEP] Follow-up window closed. Restoring audio.")
+                        return
+                    self._handle_command(followup)
+            finally:
+                if self.on_session_end:
+                    self.on_session_end()
 
     def run_forever(self) -> None:
         """Continuous loop until Ctrl+C."""
