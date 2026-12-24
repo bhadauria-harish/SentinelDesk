@@ -30,6 +30,9 @@ GMAIL_CREDENTIALS_PATH = CREDENTIALS_DIR / "credentials.json"
 GMAIL_TOKEN_PATH = CREDENTIALS_DIR / "token.json"
 VISION_GAPS_LOG = LOGS_DIR / "vision_gaps.jsonl"
 
+DATA_DIR = BASE_DIR / "data"
+HISTORY_DB_PATH = DATA_DIR / "history.db"
+
 # Audio Capture (openWakeWord + Silero VAD standard)
 SAMPLE_RATE = 16000
 CHANNELS = 1
