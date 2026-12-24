@@ -95,7 +95,9 @@ class AudioIO:
                 speech_prob = float(self._vad(torch.from_numpy(chunk), config.SAMPLE_RATE).item())
 
                 if speech_prob >= config.VAD_THRESHOLD:
-                    speech_started = True
+                    if not speech_started:
+                        speech_started = True
+                        recording_start = time.monotonic()
                     speech_duration += chunk_duration
                     silence_duration = 0.0
                     recorded_chunks.append(chunk)
@@ -104,6 +106,9 @@ class AudioIO:
                     recorded_chunks.append(chunk)
                     if silence_duration >= config.END_OF_SPEECH_SILENCE:
                         break
+
+                if speech_started and (time.monotonic() - recording_start) >= config.MAX_RECORDING_SECONDS:
+                    break
 
         if speech_duration < config.MIN_SPEECH_DURATION:
             return None

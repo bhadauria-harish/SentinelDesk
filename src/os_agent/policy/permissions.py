@@ -1,0 +1,83 @@
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any
+from urllib.parse import urlparse
+
+
+class PermissionLevel(str, Enum):
+    AUTO = "AUTO"
+    APPROVAL = "APPROVAL"
+    DUAL_APPROVAL = "DUAL_APPROVAL"
+    BLOCKED = "BLOCKED"
+
+
+# Single source of truth for tool permissions. Undeclared tools default to BLOCKED.
+TOOL_PERMISSIONS: dict[str, PermissionLevel] = {
+    # Layer 1: Safe OS & Media
+    "open_application": PermissionLevel.AUTO,
+    "open_url": PermissionLevel.AUTO,
+    "get_system_status": PermissionLevel.AUTO,
+    "set_system_volume": PermissionLevel.AUTO,
+    "media_control": PermissionLevel.AUTO,
+    # Layer 1: Local Files (approved folders only)
+    "list_files": PermissionLevel.AUTO,
+    "search_files": PermissionLevel.AUTO,
+    "create_folder": PermissionLevel.AUTO,
+    "move_file": PermissionLevel.APPROVAL,
+    # Layer 1: Connected & Irreversible
+    "check_unread_emails": PermissionLevel.AUTO,
+    "read_email": PermissionLevel.AUTO,
+    "draft_email": PermissionLevel.AUTO,
+    "send_email": PermissionLevel.DUAL_APPROVAL,
+    "install_app": PermissionLevel.DUAL_APPROVAL,
+    # Fallback
+    "vision_stub": PermissionLevel.AUTO,
+}
+
+SAFE_URL_SCHEMES = {"http", "https"}
+
+
+@dataclass(frozen=True)
+class PolicyDecision:
+    tool_name: str
+    level: PermissionLevel
+    allowed: bool
+    requires_confirmation: bool
+    reason: str
+
+
+def evaluate_policy(tool_name: str, args: dict[str, Any] | None = None) -> PolicyDecision:
+    """Evaluates a tool call and returns its effective permission level."""
+    args = args or {}
+    base_level = TOOL_PERMISSIONS.get(tool_name, PermissionLevel.BLOCKED)
+
+    if base_level == PermissionLevel.BLOCKED:
+        return PolicyDecision(
+            tool_name=tool_name,
+            level=PermissionLevel.BLOCKED,
+            allowed=False,
+            requires_confirmation=False,
+            reason=f"Tool '{tool_name}' is not declared or is explicitly blocked.",
+        )
+
+    # Argument-level escalation: block unsafe URL schemes (e.g., file://, javascript:)
+    if tool_name == "open_url":
+        url = str(args.get("url", "")).strip()
+        scheme = urlparse(url).scheme.lower()
+        if scheme not in SAFE_URL_SCHEMES:
+            return PolicyDecision(
+                tool_name=tool_name,
+                level=PermissionLevel.BLOCKED,
+                allowed=False,
+                requires_confirmation=False,
+                reason=f"Blocked unsafe URL scheme: '{scheme or 'missing'}'.",
+            )
+
+    requires_confirm = base_level in {PermissionLevel.APPROVAL, PermissionLevel.DUAL_APPROVAL}
+    return PolicyDecision(
+        tool_name=tool_name,
+        level=base_level,
+        allowed=True,
+        requires_confirmation=requires_confirm,
+        reason="Allowed by policy." if not requires_confirm else f"Requires {base_level.value}.",
+    )

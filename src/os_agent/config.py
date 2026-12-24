@@ -17,6 +17,7 @@ PRIMARY_LISTEN_TIMEOUT = 10.0  # seconds
 FINAL_LISTEN_TIMEOUT = 5.0     # seconds
 FOLLOWUP_WINDOW = 6.0          # seconds
 DUCK_VOLUME_LEVEL = 0.15       # 15% background volume on wake
+MAX_RECORDING_SECONDS = 30.0   # Hard cap to prevent runaway recordings
 
 # Paths
 AUDIO_ASSETS_DIR = BASE_DIR / "assets" / "audio"

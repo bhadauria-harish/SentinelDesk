@@ -6,12 +6,13 @@ from os_agent import config
 
 
 class AudioDucker:
-    """Ducks other Windows audio sessions on wake and guarantees restoration."""
+    """Ducks other Windows audio sessions on wake and restores them safely."""
 
     def __init__(self, duck_level: float = config.DUCK_VOLUME_LEVEL) -> None:
         self.duck_level = duck_level
         self._own_pid = os.getpid()
-        self._saved_volumes: dict[int, float] = {}
+        # pid -> (original_volume, applied_duck_volume)
+        self._saved_volumes: dict[int, tuple[float, float]] = {}
 
     def duck(self) -> None:
         comtypes.CoInitialize()
@@ -23,11 +24,12 @@ class AudioDucker:
                 pid = session.Process.pid
                 volume = session.SimpleAudioVolume
                 current_vol = volume.GetMasterVolume()
+                target_vol = min(current_vol, self.duck_level)
 
                 if pid not in self._saved_volumes:
-                    self._saved_volumes[pid] = current_vol
+                    self._saved_volumes[pid] = (current_vol, target_vol)
 
-                volume.SetMasterVolume(min(current_vol, self.duck_level), None)
+                volume.SetMasterVolume(target_vol, None)
         finally:
             comtypes.CoUninitialize()
 
@@ -42,9 +44,11 @@ class AudioDucker:
                     continue
                 pid = session.Process.pid
                 if pid in self._saved_volumes:
-                    session.SimpleAudioVolume.SetMasterVolume(
-                        self._saved_volumes[pid], None
-                    )
+                    original_vol, applied_vol = self._saved_volumes[pid]
+                    current_vol = session.SimpleAudioVolume.GetMasterVolume()
+                    # Only restore if the user hasn't manually changed the volume
+                    if abs(current_vol - applied_vol) <= 0.02:
+                        session.SimpleAudioVolume.SetMasterVolume(original_vol, None)
             self._saved_volumes.clear()
         finally:
             comtypes.CoUninitialize()
