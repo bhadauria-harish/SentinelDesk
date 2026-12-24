@@ -14,6 +14,9 @@ from os_agent.brain.state import AgentState
 from os_agent.history.db import ActionHistoryDB, ExecutionStatus
 from os_agent.policy.permissions import evaluate_policy
 
+from os_agent.tools.file_tools import FILE_TOOLS
+from os_agent.tools.os_tools import OS_TOOLS
+
 
 # --- Phase 3 Mock Tools (replaced with real Hands in Phases 4 & 5) ---
 @tool
@@ -29,30 +32,18 @@ def send_email(recipient: str, subject: str, body: str) -> str:
 
 
 @tool
-def open_application(app_name: str) -> str:
-    """Open a Windows application."""
-    return f"Opened {app_name}."
-
-
-@tool
-def open_url(url: str) -> str:
-    """Open a web URL in the default browser."""
-    return f"Opened {url}."
-
-
-@tool
 def install_app(app_name: str) -> str:
     """Install a Windows application via winget."""
     return f"Installed {app_name} successfully."
 
 
-@tool
-def vision_stub(command: str, reason: str) -> str:
-    """Fallback when no API, OS, or UI shortcut tool can handle the request."""
-    return "Need vision model."
-
-
-TOOLS = [check_unread_emails, send_email, open_application, open_url, install_app, vision_stub]
+TOOLS = [
+    *OS_TOOLS,
+    *FILE_TOOLS,
+    check_unread_emails,
+    send_email,
+    install_app,
+]
 TOOL_MAP = {t.name: t for t in TOOLS}
 APPROVE_WORDS = {"yes", "y", "confirm", "do it", "go ahead", "approve"}
 
