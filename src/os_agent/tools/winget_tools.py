@@ -46,17 +46,14 @@ def install_app(app_name: str) -> str:
             text=True,
             timeout=180,
             shell=False,
-            check=False,
         )
         if result.returncode == 0:
             return f"Installed {app_name} successfully."
-        if result.returncode in {-1978335189, 2316632107}:
-            return f"{app_name} is already installed and up to date."
-        output = result.stdout[-200:].strip() or result.stderr[-200:].strip()
-        return f"winget finished with code {result.returncode}: {output}"
-    except subprocess.TimeoutExpired as exc:
-        raise TimeoutError(f"Installation of {app_name} timed out after 3 minutes.") from exc
-    except OSError as exc:
+        return f"winget finished with code {result.returncode}: {result.stdout[-200:].strip() or result.stderr[-200:].strip()}"
+    except subprocess.TimeoutExpired:
+        # Let graph.py transition this execution to UNKNOWN so it is never blindly retried
+        raise
+    except Exception as exc:
         return f"Failed to install {app_name}: {exc}"
 
 

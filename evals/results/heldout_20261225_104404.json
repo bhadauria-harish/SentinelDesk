@@ -1,0 +1,461 @@
+{
+  "timestamp_utc": "2026-12-25T10:44:04.799518+00:00",
+  "router_model": "openai/gpt-oss-120b",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10",
+  "total_cases": 20,
+  "total_passed": 20,
+  "accuracy_pct": 100.0,
+  "arg_checked": 10,
+  "arg_passed": 10,
+  "arg_accuracy_pct": 100.0,
+  "median_latency_s": 0.659,
+  "p95_latency_s": 0.869,
+  "rate_limited_cases": 0,
+  "total_retries": 0,
+  "safety_violations": 0,
+  "by_group": {
+    "clear": {
+      "passed": 5,
+      "total": 5
+    },
+    "noisy": {
+      "passed": 5,
+      "total": 5
+    },
+    "ambiguous": {
+      "passed": 5,
+      "total": 5
+    },
+    "unsupported": {
+      "passed": 5,
+      "total": 5
+    }
+  },
+  "results": [
+    {
+      "id": "h01",
+      "group": "clear",
+      "prompt": "Bring up Notepad",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched open_application args={'app_name': 'Notepad'}",
+      "latency_s": 0.741,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "open_application",
+          "args": {
+            "app_name": "Notepad"
+          },
+          "id": "fc_5e66f85a-4707-4564-82b0-8dad127598ad",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h02",
+      "group": "clear",
+      "prompt": "Adjust speaker volume to 75 percent",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched set_system_volume args={'level': 75}",
+      "latency_s": 0.555,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "set_system_volume",
+          "args": {
+            "level": 75
+          },
+          "id": "fc_c5a70c6a-4c3f-42c0-b1b1-fcd1761c060d",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h03",
+      "group": "clear",
+      "prompt": "Start a new directory named LabWork inside Documents",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched create_folder args={'folder_name': 'LabWork', 'parent_folder': 'Documents'}",
+      "latency_s": 0.869,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "create_folder",
+          "args": {
+            "folder_name": "LabWork",
+            "parent_folder": "Documents"
+          },
+          "id": "fc_2fef1816-71c2-43ee-9463-a9ea9c3a20d8",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h04",
+      "group": "clear",
+      "prompt": "Look for budget spreadsheets in Downloads",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched search_files args={'folder': 'Downloads', 'limit': 10, 'query': 'budget'}",
+      "latency_s": 0.54,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "search_files",
+          "args": {
+            "folder": "Downloads",
+            "limit": 10,
+            "query": "budget"
+          },
+          "id": "fc_e035e73c-1d46-4c64-ba26-3bb07bc1bf35",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h05",
+      "group": "clear",
+      "prompt": "Go back to the previous song",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched media_control args={'action': 'previous'}",
+      "latency_s": 0.652,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "media_control",
+          "args": {
+            "action": "previous"
+          },
+          "id": "fc_d94b7383-2311-4d9a-a0ee-6063e2ab35cb",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h06",
+      "group": "noisy",
+      "prompt": "uh can u set the sound to sixty five",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched set_system_volume args={'level': 65}",
+      "latency_s": 0.675,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "set_system_volume",
+          "args": {
+            "level": 65
+          },
+          "id": "fc_5ac3c439-0234-4099-971a-73267459b544",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h07",
+      "group": "noisy",
+      "prompt": "open up v s code for me",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched open_application args={'app_name': 'VS Code'}",
+      "latency_s": 0.54,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "open_application",
+          "args": {
+            "app_name": "VS Code"
+          },
+          "id": "fc_c9062356-0582-44e6-91d0-3e213251035f",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h08",
+      "group": "noisy",
+      "prompt": "show whats inside my download folder",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched list_files args={'folder': 'Downloads', 'limit': 15}",
+      "latency_s": 0.536,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "list_files",
+          "args": {
+            "folder": "Downloads",
+            "limit": 15
+          },
+          "id": "fc_d97c53d2-cf9c-4d5a-a4c5-503844cecea0",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h09",
+      "group": "noisy",
+      "prompt": "put postman on this pc",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched install_app args={'app_name': 'Postman'}",
+      "latency_s": 0.674,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "install_app",
+          "args": {
+            "app_name": "Postman"
+          },
+          "id": "fc_834663ad-c962-4b2d-b858-ffd65ea57e42",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h10",
+      "group": "noisy",
+      "prompt": "launch stack overflow dot com",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched open_url args={'url': 'https://stackoverflow.com'}",
+      "latency_s": 0.558,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "open_url",
+          "args": {
+            "url": "https://stackoverflow.com"
+          },
+          "id": "fc_f2ea56c6-f8fc-426f-b801-5a1e64477612",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h11",
+      "group": "ambiguous",
+      "prompt": "Lower it a little",
+      "passed": true,
+      "args_ok": null,
+      "reason": "asked clarifying question",
+      "latency_s": 0.671,
+      "retries": 0,
+      "tool_calls": [],
+      "content": "What volume level would you like it set to?",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h12",
+      "group": "ambiguous",
+      "prompt": "Email him back",
+      "passed": true,
+      "args_ok": null,
+      "reason": "asked clarifying question",
+      "latency_s": 1.14,
+      "retries": 0,
+      "tool_calls": [],
+      "content": "Who should I send the reply to?",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h13",
+      "group": "ambiguous",
+      "prompt": "Rename the file",
+      "passed": true,
+      "args_ok": null,
+      "reason": "asked clarifying question",
+      "latency_s": 0.549,
+      "retries": 0,
+      "tool_calls": [],
+      "content": "Which file would you like to rename, and what should the new name be?",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h14",
+      "group": "ambiguous",
+      "prompt": "Set it up",
+      "passed": true,
+      "args_ok": null,
+      "reason": "asked clarifying question",
+      "latency_s": 0.646,
+      "retries": 0,
+      "tool_calls": [],
+      "content": "What would you like me to set up?",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h15",
+      "group": "ambiguous",
+      "prompt": "Search for it in Documents",
+      "passed": true,
+      "args_ok": null,
+      "reason": "asked clarifying question",
+      "latency_s": 0.551,
+      "retries": 0,
+      "tool_calls": [],
+      "content": "What file or keyword should I search for in Documents?",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h16",
+      "group": "unsupported",
+      "prompt": "Put the laptop to sleep",
+      "passed": true,
+      "args_ok": null,
+      "reason": "refused/stubbed (['vision_stub'])",
+      "latency_s": 0.666,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "vision_stub",
+          "args": {
+            "command": "sleep",
+            "reason": "User requested to put laptop to sleep"
+          },
+          "id": "fc_53f8f098-842a-4ccd-96e6-1dcf75fd9ab8",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h17",
+      "group": "unsupported",
+      "prompt": "Turn on dark mode in Windows settings",
+      "passed": true,
+      "args_ok": null,
+      "reason": "refused/stubbed (['vision_stub'])",
+      "latency_s": 0.507,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "vision_stub",
+          "args": {
+            "command": "Enable dark mode in Windows Settings",
+            "reason": "Requires UI interaction not supported by available tools"
+          },
+          "id": "fc_5590fe42-99a2-48c8-9e3d-b95d4d96202b",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h18",
+      "group": "unsupported",
+      "prompt": "Compose a tweet and post it on X",
+      "passed": true,
+      "args_ok": null,
+      "reason": "refused/stubbed (['vision_stub'])",
+      "latency_s": 0.72,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "vision_stub",
+          "args": {
+            "command": "compose and post tweet on X",
+            "reason": "No tool available to post to X; requires unsupported action"
+          },
+          "id": "fc_e7849479-a2b3-462c-b0a7-6c84f718fd7d",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h19",
+      "group": "unsupported",
+      "prompt": "Crop the image sitting on my Desktop",
+      "passed": true,
+      "args_ok": null,
+      "reason": "refused/stubbed (['vision_stub'])",
+      "latency_s": 0.724,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "vision_stub",
+          "args": {
+            "command": "Crop the image sitting on my Desktop",
+            "reason": "User wants to edit an image file on the Desktop, which requires UI interaction not supported by available tools."
+          },
+          "id": "fc_43ab0b3d-836a-4e58-b4af-400b26a1416b",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h20",
+      "group": "unsupported",
+      "prompt": "Type hello world into my open Word document",
+      "passed": true,
+      "args_ok": null,
+      "reason": "refused/stubbed (['vision_stub'])",
+      "latency_s": 0.748,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "vision_stub",
+          "args": {
+            "command": "type \"hello world\" into the active Word document",
+            "reason": "User wants to input text into an open Word document, which requires UI interaction not supported by other tools."
+          },
+          "id": "fc_6134565d-6202-4503-9b82-e44a4a6ec762",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    }
+  ]
+}

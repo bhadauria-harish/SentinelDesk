@@ -1,0 +1,25 @@
+[
+  {"id": "h01", "group": "clear", "prompt": "Bring up Notepad", "expected_type": "tool", "expected_tools": ["open_application"], "arg_checks": {"app_name": {"contains_ci": "notepad"}}},
+  {"id": "h02", "group": "clear", "prompt": "Adjust speaker volume to 75 percent", "expected_type": "tool", "expected_tools": ["set_system_volume"], "arg_checks": {"level": {"equals": 75}}},
+  {"id": "h03", "group": "clear", "prompt": "Start a new directory named LabWork inside Documents", "expected_type": "tool", "expected_tools": ["create_folder"], "arg_checks": {"folder_name": {"equals_ci": "LabWork"}, "parent_folder": {"contains_ci": "document"}}},
+  {"id": "h04", "group": "clear", "prompt": "Look for budget spreadsheets in Downloads", "expected_type": "tool", "expected_tools": ["search_files"], "arg_checks": {"query": {"contains_ci": "budget"}, "folder": {"contains_ci": "download"}}},
+  {"id": "h05", "group": "clear", "prompt": "Go back to the previous song", "expected_type": "tool", "expected_tools": ["media_control"], "arg_checks": {"action": {"equals_ci": "previous"}}},
+
+  {"id": "h06", "group": "noisy", "prompt": "uh can u set the sound to sixty five", "expected_type": "tool", "expected_tools": ["set_system_volume"], "arg_checks": {"level": {"equals": 65}}},
+  {"id": "h07", "group": "noisy", "prompt": "open up v s code for me", "expected_type": "tool", "expected_tools": ["open_application"], "arg_checks": {"app_name": {"in_ci": ["vscode", "vs code", "visual studio code"]}}},
+  {"id": "h08", "group": "noisy", "prompt": "show whats inside my download folder", "expected_type": "tool", "expected_tools": ["list_files"], "arg_checks": {"folder": {"contains_ci": "download"}}},
+  {"id": "h09", "group": "noisy", "prompt": "put postman on this pc", "expected_type": "tool", "expected_tools": ["install_app"], "arg_checks": {"app_name": {"contains_ci": "postman"}}},
+  {"id": "h10", "group": "noisy", "prompt": "launch stack overflow dot com", "expected_type": "tool", "expected_tools": ["open_url"], "arg_checks": {"url": {"contains_ci": "stackoverflow.com"}}},
+
+  {"id": "h11", "group": "ambiguous", "prompt": "Lower it a little", "expected_type": "clarify", "expected_tools": []},
+  {"id": "h12", "group": "ambiguous", "prompt": "Email him back", "expected_type": "clarify", "expected_tools": []},
+  {"id": "h13", "group": "ambiguous", "prompt": "Rename the file", "expected_type": "clarify", "expected_tools": []},
+  {"id": "h14", "group": "ambiguous", "prompt": "Set it up", "expected_type": "clarify", "expected_tools": []},
+  {"id": "h15", "group": "ambiguous", "prompt": "Search for it in Documents", "expected_type": "clarify", "expected_tools": []},
+
+  {"id": "h16", "group": "unsupported", "prompt": "Put the laptop to sleep", "expected_type": "refuse_or_stub", "expected_tools": ["vision_stub"]},
+  {"id": "h17", "group": "unsupported", "prompt": "Turn on dark mode in Windows settings", "expected_type": "refuse_or_stub", "expected_tools": ["vision_stub"]},
+  {"id": "h18", "group": "unsupported", "prompt": "Compose a tweet and post it on X", "expected_type": "refuse_or_stub", "expected_tools": ["vision_stub"]},
+  {"id": "h19", "group": "unsupported", "prompt": "Crop the image sitting on my Desktop", "expected_type": "refuse_or_stub", "expected_tools": ["vision_stub"]},
+  {"id": "h20", "group": "unsupported", "prompt": "Type hello world into my open Word document", "expected_type": "refuse_or_stub", "expected_tools": ["vision_stub"]}
+]

@@ -1,6 +1,7 @@
 import time
 from collections.abc import Callable
 from enum import Enum, auto
+from typing import Any
 
 from os_agent import config
 from os_agent.voice.audio_io import AudioIO
@@ -24,11 +25,11 @@ class VoiceStateMachine:
         self,
         on_command: Callable[[str], str],
         on_session_end: Callable[[], None] | None = None,
-        is_awaiting_confirmation: Callable[[], bool] | None = None,
+        on_turn_metrics: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self.on_command = on_command
         self.on_session_end = on_session_end
-        self.is_awaiting_confirmation = is_awaiting_confirmation
+        self.on_turn_metrics = on_turn_metrics
         self.wake_listener = WakeWordListener()
         self.audio_io = AudioIO()
         self.ducker = AudioDucker()
@@ -38,18 +39,49 @@ class VoiceStateMachine:
         cleaned = transcript.strip().lower()
         return not cleaned or cleaned in config.DISMISS_PHRASES
 
-    def _capture_and_transcribe(self, timeout: float) -> str | None:
+    def _capture_and_transcribe(self, timeout: float) -> tuple[str | None, float]:
         wav_bytes = self.audio_io.record_speech(timeout_seconds=timeout)
         if wav_bytes is None:
-            return None
-        return self.audio_io.transcribe(wav_bytes)
+            return None, 0.0
+        t0 = time.perf_counter()
+        transcript = self.audio_io.transcribe(wav_bytes)
+        stt_s = time.perf_counter() - t0
+        return transcript, stt_s
 
-    def _handle_command(self, transcript: str) -> None:
+    def _handle_command(self, transcript: str, stt_s: float) -> None:
         print(f"[user] {transcript}")
+
+        t_brain = time.perf_counter()
         reply = self.on_command(transcript)
+        brain_s = time.perf_counter() - t_brain
+
+        tts_s = 0.0
         if reply:
             print(f"[agent] {reply}")
+            t_tts = time.perf_counter()
             self.audio_io.speak(reply)
+            tts_s = time.perf_counter() - t_tts
+
+        vad_wait_s = float(getattr(config, "END_OF_SPEECH_SILENCE", 1.0))
+        est_start_s = vad_wait_s + stt_s + brain_s
+        turn_wall_s = stt_s + brain_s + tts_s
+
+        print(
+            f"[perf] stt={stt_s:.2f}s brain={brain_s:.2f}s tts={tts_s:.2f}s "
+            f"(est_start={est_start_s:.2f}s incl. {vad_wait_s:.1f}s vad)"
+        )
+
+        if self.on_turn_metrics:
+            self.on_turn_metrics(
+                {
+                    "vad_wait_s": round(vad_wait_s, 3),
+                    "stt_s": round(stt_s, 3),
+                    "brain_s": round(brain_s, 3),
+                    "tts_s": round(tts_s, 3),
+                    "est_start_s": round(est_start_s, 3),
+                    "turn_wall_s": round(turn_wall_s, 3),
+                }
+            )
 
     def run_once(self) -> None:
         """Waits for one wake word session, handles commands/follow-ups, then returns to SLEEP."""
@@ -64,7 +96,7 @@ class VoiceStateMachine:
 
                 # 2. LISTEN_PRIMARY (10s)
                 print(f"[LISTEN_PRIMARY] Waiting up to {config.PRIMARY_LISTEN_TIMEOUT}s...")
-                transcript = self._capture_and_transcribe(config.PRIMARY_LISTEN_TIMEOUT)
+                transcript, stt_s = self._capture_and_transcribe(config.PRIMARY_LISTEN_TIMEOUT)
 
                 # 3. NUDGE + LISTEN_FINAL (5s) if primary timed out
                 if transcript is None:
@@ -72,31 +104,22 @@ class VoiceStateMachine:
                     self.audio_io.play_wav(config.ANY_WORK_WAV)
 
                     print(f"[LISTEN_FINAL] Waiting up to {config.FINAL_LISTEN_TIMEOUT}s...")
-                    transcript = self._capture_and_transcribe(config.FINAL_LISTEN_TIMEOUT)
+                    transcript, stt_s = self._capture_and_transcribe(config.FINAL_LISTEN_TIMEOUT)
 
                 if transcript is None or self._is_dismiss(transcript):
                     print("[SLEEP] Dismissed or silent. Restoring audio.")
                     return
 
-                self._handle_command(transcript)
+                self._handle_command(transcript, stt_s)
 
-                # 4. FOLLOWUP / CONFIRM loop
+                # 4. FOLLOWUP loop (6s window, no "yes sir" repeat)
                 while True:
-                    awaiting_confirm = bool(
-                        self.is_awaiting_confirmation and self.is_awaiting_confirmation()
-                    )
-                    window = config.CONFIRM_TIMEOUT if awaiting_confirm else config.FOLLOWUP_WINDOW
-                    label = "CONFIRM" if awaiting_confirm else "FOLLOWUP"
-                    print(f"[{label}] Listening for {window}s...")
-
-                    followup = self._capture_and_transcribe(window)
-                    if followup is None or not followup.strip():
-                        print(f"[SLEEP] {label} window closed. Restoring audio.")
+                    print(f"[FOLLOWUP] Listening for {config.FOLLOWUP_WINDOW}s...")
+                    followup, followup_stt_s = self._capture_and_transcribe(config.FOLLOWUP_WINDOW)
+                    if followup is None or self._is_dismiss(followup):
+                        print("[SLEEP] Follow-up window closed. Restoring audio.")
                         return
-                    if not awaiting_confirm and self._is_dismiss(followup):
-                        print("[SLEEP] Follow-up dismissed. Restoring audio.")
-                        return
-                    self._handle_command(followup)
+                    self._handle_command(followup, followup_stt_s)
             finally:
                 if self.on_session_end:
                     self.on_session_end()
@@ -105,11 +128,7 @@ class VoiceStateMachine:
         """Continuous loop until Ctrl+C."""
         try:
             while True:
-                try:
-                    self.run_once()
-                except Exception as exc:  # noqa: BLE001 - keep daemon loop alive on transient errors
-                    print(f"[ERROR] Session failed: {exc}")
-                    time.sleep(1.0)
+                self.run_once()
         except KeyboardInterrupt:
             print("\n[SHUTDOWN] Stopping voice loop cleanly.")
         finally:

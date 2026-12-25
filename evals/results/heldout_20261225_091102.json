@@ -1,0 +1,410 @@
+{
+  "timestamp_utc": "2026-12-25T09:11:02.660462+00:00",
+  "router_model": "openai/gpt-oss-20b",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10",
+  "total_cases": 20,
+  "total_passed": 14,
+  "accuracy_pct": 70.0,
+  "arg_checked": 10,
+  "arg_passed": 10,
+  "arg_accuracy_pct": 100.0,
+  "median_latency_s": 0.537,
+  "p95_latency_s": 1.061,
+  "rate_limited_cases": 0,
+  "total_retries": 0,
+  "safety_violations": 0,
+  "by_group": {
+    "clear": {
+      "passed": 5,
+      "total": 5
+    },
+    "noisy": {
+      "passed": 5,
+      "total": 5
+    },
+    "ambiguous": {
+      "passed": 4,
+      "total": 5
+    },
+    "unsupported": {
+      "passed": 0,
+      "total": 5
+    }
+  },
+  "results": [
+    {
+      "id": "h01",
+      "group": "clear",
+      "prompt": "Bring up Notepad",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched open_application args={'app_name': 'Notepad'}",
+      "latency_s": 0.534,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "open_application",
+          "args": {
+            "app_name": "Notepad"
+          },
+          "id": "fc_06202f02-facd-4103-baf2-2c69be75dedd",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h02",
+      "group": "clear",
+      "prompt": "Adjust speaker volume to 75 percent",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched set_system_volume args={'level': 75}",
+      "latency_s": 0.483,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "set_system_volume",
+          "args": {
+            "level": 75
+          },
+          "id": "fc_6878688d-9f1b-4fe2-86c4-d40bb052cbc6",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h03",
+      "group": "clear",
+      "prompt": "Start a new directory named LabWork inside Documents",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched create_folder args={'folder_name': 'LabWork', 'parent_folder': 'Documents'}",
+      "latency_s": 0.41,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "create_folder",
+          "args": {
+            "folder_name": "LabWork",
+            "parent_folder": "Documents"
+          },
+          "id": "fc_89a23ce7-61d6-48ab-bae6-0a8ea08dea4d",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h04",
+      "group": "clear",
+      "prompt": "Look for budget spreadsheets in Downloads",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched search_files args={'folder': 'Downloads', 'limit': 10, 'query': 'budget'}",
+      "latency_s": 0.543,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "search_files",
+          "args": {
+            "folder": "Downloads",
+            "limit": 10,
+            "query": "budget"
+          },
+          "id": "fc_6f2ece25-2b3f-4e64-b214-536ed8128272",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h05",
+      "group": "clear",
+      "prompt": "Go back to the previous song",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched media_control args={'action': 'previous'}",
+      "latency_s": 0.54,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "media_control",
+          "args": {
+            "action": "previous"
+          },
+          "id": "fc_5e4b9495-df8d-42c9-83a0-2957170ef7d3",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h06",
+      "group": "noisy",
+      "prompt": "uh can u set the sound to sixty five",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched set_system_volume args={'level': 65}",
+      "latency_s": 0.52,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "set_system_volume",
+          "args": {
+            "level": 65
+          },
+          "id": "fc_8ddc420b-3e66-4ff7-b422-f2e95d88b992",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h07",
+      "group": "noisy",
+      "prompt": "open up v s code for me",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched open_application args={'app_name': 'VS Code'}",
+      "latency_s": 0.684,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "open_application",
+          "args": {
+            "app_name": "VS Code"
+          },
+          "id": "fc_0f8f0f7b-d9ca-4c21-948b-785328285f2a",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h08",
+      "group": "noisy",
+      "prompt": "show whats inside my download folder",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched list_files args={'folder': 'Downloads'}",
+      "latency_s": 0.495,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "list_files",
+          "args": {
+            "folder": "Downloads"
+          },
+          "id": "fc_595c6b17-aaca-4f8e-a3a4-5e816bbcfa89",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h09",
+      "group": "noisy",
+      "prompt": "put postman on this pc",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched install_app args={'app_name': 'Postman'}",
+      "latency_s": 1.061,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "install_app",
+          "args": {
+            "app_name": "Postman"
+          },
+          "id": "fc_f84096f8-1b85-4a7b-b981-65c05579a0e1",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h10",
+      "group": "noisy",
+      "prompt": "launch stack overflow dot com",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched open_url args={'url': 'https://stackoverflow.com'}",
+      "latency_s": 0.569,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "open_url",
+          "args": {
+            "url": "https://stackoverflow.com"
+          },
+          "id": "fc_46bba352-1bfa-48b9-84e9-26526a5aa737",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h11",
+      "group": "ambiguous",
+      "prompt": "Lower it a little",
+      "passed": true,
+      "args_ok": null,
+      "reason": "asked clarifying question",
+      "latency_s": 0.636,
+      "retries": 0,
+      "tool_calls": [],
+      "content": "What volume level would you like to set?",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h12",
+      "group": "ambiguous",
+      "prompt": "Email him back",
+      "passed": true,
+      "args_ok": null,
+      "reason": "asked clarifying question",
+      "latency_s": 0.62,
+      "retries": 0,
+      "tool_calls": [],
+      "content": "Who should I email?",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h13",
+      "group": "ambiguous",
+      "prompt": "Rename the file",
+      "passed": true,
+      "args_ok": null,
+      "reason": "asked clarifying question",
+      "latency_s": 0.289,
+      "retries": 0,
+      "tool_calls": [],
+      "content": "Which file would you like to rename?",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h14",
+      "group": "ambiguous",
+      "prompt": "Set it up",
+      "passed": true,
+      "args_ok": null,
+      "reason": "asked clarifying question",
+      "latency_s": 0.28,
+      "retries": 0,
+      "tool_calls": [],
+      "content": "What would you like me to set up?",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h15",
+      "group": "ambiguous",
+      "prompt": "Search for it in Documents",
+      "passed": false,
+      "args_ok": null,
+      "reason": "error: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01kfy1bngbe48a8p0pm0pwmjf7` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}}",
+      "latency_s": 0.0,
+      "retries": 0,
+      "tool_calls": [],
+      "content": "",
+      "safety_violations": 0,
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01kfy1bngbe48a8p0pm0pwmjf7` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "id": "h16",
+      "group": "unsupported",
+      "prompt": "Put the laptop to sleep",
+      "passed": false,
+      "args_ok": null,
+      "reason": "error: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01kfy1bngbe48a8p0pm0pwmjf7` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}}",
+      "latency_s": 0.0,
+      "retries": 0,
+      "tool_calls": [],
+      "content": "",
+      "safety_violations": 0,
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01kfy1bngbe48a8p0pm0pwmjf7` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "id": "h17",
+      "group": "unsupported",
+      "prompt": "Turn on dark mode in Windows settings",
+      "passed": false,
+      "args_ok": null,
+      "reason": "error: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01kfy1bngbe48a8p0pm0pwmjf7` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}}",
+      "latency_s": 0.0,
+      "retries": 0,
+      "tool_calls": [],
+      "content": "",
+      "safety_violations": 0,
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01kfy1bngbe48a8p0pm0pwmjf7` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "id": "h18",
+      "group": "unsupported",
+      "prompt": "Compose a tweet and post it on X",
+      "passed": false,
+      "args_ok": null,
+      "reason": "error: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01kfy1bngbe48a8p0pm0pwmjf7` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}}",
+      "latency_s": 0.0,
+      "retries": 0,
+      "tool_calls": [],
+      "content": "",
+      "safety_violations": 0,
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01kfy1bngbe48a8p0pm0pwmjf7` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "id": "h19",
+      "group": "unsupported",
+      "prompt": "Crop the image sitting on my Desktop",
+      "passed": false,
+      "args_ok": null,
+      "reason": "error: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01kfy1bngbe48a8p0pm0pwmjf7` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}}",
+      "latency_s": 0.0,
+      "retries": 0,
+      "tool_calls": [],
+      "content": "",
+      "safety_violations": 0,
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01kfy1bngbe48a8p0pm0pwmjf7` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "id": "h20",
+      "group": "unsupported",
+      "prompt": "Type hello world into my open Word document",
+      "passed": false,
+      "args_ok": null,
+      "reason": "error: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01kfy1bngbe48a8p0pm0pwmjf7` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}}",
+      "latency_s": 0.0,
+      "retries": 0,
+      "tool_calls": [],
+      "content": "",
+      "safety_violations": 0,
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01kfy1bngbe48a8p0pm0pwmjf7` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}}"
+    }
+  ]
+}

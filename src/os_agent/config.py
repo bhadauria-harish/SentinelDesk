@@ -34,6 +34,13 @@ GMAIL_TOKEN_PATH = CREDENTIALS_DIR / "token.json"
 VISION_GAPS_LOG = LOGS_DIR / "vision_gaps.jsonl"
 HISTORY_DB_PATH = DATA_DIR / "history.db"
 
+LATENCY_LOG = LOGS_DIR / "turn_latency.jsonl"
+
+# Router retry / timeout guardrails (single retry layer in graph.py)
+ROUTER_TIMEOUT_S = 15.0
+ROUTER_MAX_RETRIES = 2
+ROUTER_RETRY_MAX_WAIT_S = 5.0
+
 # Approved folders for Phase 4 local file tools
 APPROVED_FOLDERS = [
     Path.home() / "Desktop",
