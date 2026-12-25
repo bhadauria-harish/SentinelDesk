@@ -11,7 +11,12 @@ from os_agent.tools.file_tools import (
     open_folder,
     search_files,
 )
+class _StubTool:
+    def __init__(self, reply: str) -> None:
+        self._reply = reply
 
+    def invoke(self, _args):
+        return self._reply
 
 class _FakeLLM:
     """Deterministic LLM stub that emits a scripted sequence of AIMessages."""
@@ -121,6 +126,11 @@ def test_blocked_tool_call_from_llm_never_executes(tmp_path, monkeypatch):
 
 def test_confirmation_prompt_includes_target_and_executes_on_approve(tmp_path, monkeypatch):
     db = ActionHistoryDB(db_path=tmp_path / "safety_approve.db")
+    monkeypatch.setitem(
+        graph_module.TOOL_MAP,
+        "send_email",
+        _StubTool("Email sent (mocked)."),
+    )
     fake_llm = _FakeLLM(
         [
             AIMessage(
@@ -168,6 +178,11 @@ def test_multi_tool_resume_does_not_rerun_or_crash(tmp_path, monkeypatch):
             return "Unread: none."
 
     monkeypatch.setitem(graph_module.TOOL_MAP, "check_unread_emails", _FakeTool())
+    monkeypatch.setitem(
+        graph_module.TOOL_MAP,
+        "send_email",
+        _StubTool("Email sent (mocked)."),
+    )
     fake_llm = _FakeLLM(
         [
             AIMessage(

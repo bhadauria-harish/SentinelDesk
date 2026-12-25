@@ -31,6 +31,7 @@ TOOL_PERMISSIONS: dict[str, PermissionLevel] = {
     "draft_email": PermissionLevel.AUTO,
     "send_email": PermissionLevel.DUAL_APPROVAL,
     "install_app": PermissionLevel.DUAL_APPROVAL,
+    "create_plan": PermissionLevel.AUTO,
     # Fallback
     "vision_stub": PermissionLevel.AUTO,
 }

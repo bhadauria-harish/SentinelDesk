@@ -338,6 +338,15 @@ def send_email(recipient: str, subject: str, body: str = "", draft_id: str = "")
     if not clean_draft_id and not body.strip():
         return "Cannot send email: provide either a non-empty body or a valid draft_id."
 
+    if getattr(config, "GMAIL_DRY_RUN", False):
+        target = (
+            f"draft '{clean_draft_id}' to {clean_to}"
+            if clean_draft_id
+            else f"email to {clean_to}"
+        )
+        print(f"[dry-run] Skipped real Gmail send: {target} | Subject: '{clean_subject}'")
+        return f"[DRY RUN] Would have sent {target} with subject '{clean_subject}'."
+
     try:
         service = _get_gmail_service()
 

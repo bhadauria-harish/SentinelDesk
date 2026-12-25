@@ -90,3 +90,5 @@ class Secrets(BaseSettings):
 @lru_cache
 def get_secrets() -> Secrets:
     return Secrets()
+
+GMAIL_DRY_RUN = True  # Set False only when you actually want to send real mail
