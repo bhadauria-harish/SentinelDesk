@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from os_agent.history.db import ActionHistoryDB, ExecutionStatus
+from sentineldesk.history.db import ActionHistoryDB, ExecutionStatus
 
 
 def test_create_and_redact_sensitive_args(tmp_path):

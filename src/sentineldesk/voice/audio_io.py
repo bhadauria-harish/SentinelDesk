@@ -14,7 +14,7 @@ import torch
 from groq import Groq
 from silero_vad import load_silero_vad
 
-from os_agent import config
+from sentineldesk import config
 
 
 def resolve_input_device(device_index: int | None = config.MIC_DEVICE_INDEX) -> int | None:
@@ -150,9 +150,9 @@ class AudioIO:
             model=config.STT_MODEL,
             language="en",
             prompt=(
-                "Jarvis, WhatsApp, Chrome, Edge, VS Code, Spotify, Calculator, Notepad, "
-                "File Explorer, Task Manager, Settings, Desktop, Downloads, Documents, "
-                "Antigravity, GitHub, Instagram, Gmail."
+                "SentinelDesk, Hey Buddy, Hello Buddy, Jarvis, WhatsApp, Chrome, Edge, VS Code, "
+                "Spotify, Calculator, Notepad, File Explorer, Task Manager, Settings, Desktop, "
+                "Downloads, Documents, Antigravity, GitHub, Instagram, Gmail."
             ),
             response_format="text",
         )

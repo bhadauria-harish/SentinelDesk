@@ -1,15 +1,21 @@
 import difflib
 from pathlib import Path
 from typing import Annotated, Any
-from typing_extensions import TypedDict
 
-from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    AnyMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_core.tools import tool
 from langchain_groq import ChatGroq
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
+from typing_extensions import TypedDict
 
-from os_agent import config
+from sentineldesk import config
 
 _SKIP_DIRS = {
     ".git",
@@ -184,7 +190,7 @@ def run_langgraph_coding_fallback(
             try:
                 res = fn.invoke(tc.get("args") or {})
                 out_msgs.append(ToolMessage(content=str(res), tool_call_id=tc["id"]))
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - sub-agent tool boundary
                 out_msgs.append(ToolMessage(content=f"Tool error: {exc}", tool_call_id=tc["id"]))
 
         if _rounds_used(state["messages"]) >= max_rounds:

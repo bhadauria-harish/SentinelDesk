@@ -1,8 +1,8 @@
 from langchain_core.messages import AIMessage, HumanMessage
 
-from os_agent import config
-from os_agent.brain import graph as graph_module
-from os_agent.history.db import ActionHistoryDB
+from sentineldesk import config
+from sentineldesk.brain import graph as graph_module
+from sentineldesk.history.db import ActionHistoryDB
 
 
 class _RateLimitError(Exception):

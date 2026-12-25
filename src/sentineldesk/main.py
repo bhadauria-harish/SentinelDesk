@@ -1,23 +1,23 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import sounddevice as sd
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 
-from os_agent import config
-from os_agent.brain.graph import build_graph
-from os_agent.history.db import ActionHistoryDB
-from os_agent.safety.emergency_stop import (
+from sentineldesk import config
+from sentineldesk.brain.graph import build_graph
+from sentineldesk.history.db import ActionHistoryDB
+from sentineldesk.safety.emergency_stop import (
     GlobalStopHotkey,
     clear_stop,
     is_stop_requested,
     register_stop_callback,
     unregister_stop_callback,
 )
-from os_agent.tools.browser_tools import close_browser_session
-from os_agent.voice.state_machine import VoiceStateMachine
+from sentineldesk.tools.browser_tools import close_browser_session
+from sentineldesk.voice.state_machine import VoiceStateMachine
 
 
 def _append_latency_log(record: dict[str, Any]) -> None:
@@ -89,14 +89,14 @@ def main() -> None:
                 return str(payload.get("question", "Please confirm or cancel."))
 
             return str(result["messages"][-1].content)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - voice turn boundary
             last_turn_meta["error"] = type(exc).__name__
             print(f"[error] Command failed ({type(exc).__name__}): {exc}")
             return "Sorry, something went wrong while handling that command."
 
     def record_turn_metrics(timing: dict[str, Any]) -> None:
         entry = {
-            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+            "timestamp_utc": datetime.now(UTC).isoformat(),
             "router_model": config.ROUTER_MODEL,
             **timing,
             **last_turn_meta,
@@ -109,7 +109,7 @@ def main() -> None:
             if state.next:
                 clear_stop()
                 graph.invoke(Command(resume="cancel"), thread_config)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - cleanup must not crash shutdown
             print(f"[warn] Failed to clear pending interrupt ({type(exc).__name__}): {exc}")
 
     stop_hotkey = GlobalStopHotkey()
@@ -122,6 +122,7 @@ def main() -> None:
         on_turn_metrics=record_turn_metrics,
     )
 
+    print(f"[{config.APP_NAME}] Starting voice agent (wake word: '{config.WAKE_WORD}')...")
     try:
         vm.run_forever()
     except KeyboardInterrupt:

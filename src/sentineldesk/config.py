@@ -4,7 +4,8 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Project root (voice-os-agent/)
+# App identity & project root
+APP_NAME = "SentinelDesk"
 BASE_DIR = Path(__file__).resolve().parents[2]
 
 # Models
@@ -24,6 +25,7 @@ MAX_RECORDING_SECONDS = 30.0   # Hard cap to prevent runaway recordings
 # Paths
 # Directories
 AUDIO_ASSETS_DIR = BASE_DIR / "assets" / "audio"
+MODELS_DIR = BASE_DIR / "assets" / "models"
 CREDENTIALS_DIR = BASE_DIR / "credentials"
 LOGS_DIR = BASE_DIR / "logs"
 DATA_DIR = BASE_DIR / "data"
@@ -63,7 +65,10 @@ WAKE_CHUNK_SIZE = 1280  # 80ms at 16 kHz
 MIC_DEVICE_INDEX = 3
 
 # Wake Word
-WAKE_WORD = "hey_jarvis"  # Built-in options: "hey_jarvis", "alexa", "hey_mycroft"
+# Built-in openWakeWord models: "hey_jarvis", "alexa", "hey_mycroft", "hey_rhasspy"
+# For custom "Hey buddy" / "Hello buddy", drop a trained .onnx file into assets/models/
+# and set WAKE_WORD = str(MODELS_DIR / "hey_buddy.onnx") (or "hello_buddy.onnx").
+WAKE_WORD = "hey_jarvis"
 WAKE_WORD_THRESHOLD = 0.5
 
 

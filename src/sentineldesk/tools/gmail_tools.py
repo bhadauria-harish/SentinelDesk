@@ -2,7 +2,6 @@ import base64
 import html
 import os
 import re
-import socket
 from email.message import EmailMessage
 from email.utils import getaddresses
 from pathlib import Path
@@ -18,7 +17,7 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from langchain_core.tools import tool
 
-from os_agent import config
+from sentineldesk import config
 
 # Least privilege: read inbox + create drafts / send mail (no delete or full modify)
 SCOPES = [
@@ -49,7 +48,7 @@ def _load_credentials() -> Credentials:
     if not token_path.exists():
         raise FileNotFoundError(
             f"Gmail token not found at {token_path}. "
-            "Run: uv run python -m os_agent.tools.gmail_tools"
+            "Run: uv run python -m sentineldesk.tools.gmail_tools"
         )
 
     creds = Credentials.from_authorized_user_file(str(token_path), SCOPES)
@@ -62,7 +61,7 @@ def _load_credentials() -> Credentials:
             raise FileNotFoundError(f"Gmail credentials file not found at {creds_path}.")
         raise RefreshError(
             "Gmail authorization is invalid or expired. "
-            "Re-run: uv run python -m os_agent.tools.gmail_tools"
+            "Re-run: uv run python -m sentineldesk.tools.gmail_tools"
         )
 
     return creds
@@ -240,7 +239,7 @@ def check_unread_emails(max_results: int = 5) -> str:
         return _wrap_untrusted("\n".join(lines))
     except (FileNotFoundError, RefreshError) as exc:
         return _auth_error_message(exc)
-    except (TimeoutError, socket.timeout):
+    except TimeoutError:
         raise
     except HttpError as exc:
         if _is_http_timeout(exc):
@@ -282,7 +281,7 @@ def read_email(message_id: str) -> str:
         return _wrap_untrusted(rendered)
     except (FileNotFoundError, RefreshError) as exc:
         return _auth_error_message(exc)
-    except (TimeoutError, socket.timeout):
+    except TimeoutError:
         raise
     except HttpError as exc:
         if _is_http_timeout(exc):
@@ -315,7 +314,7 @@ def draft_email(recipient: str, subject: str, body: str) -> str:
         )
     except (FileNotFoundError, RefreshError) as exc:
         return _auth_error_message(exc)
-    except (TimeoutError, socket.timeout):
+    except TimeoutError:
         raise
     except HttpError as exc:
         if _is_http_timeout(exc):
@@ -381,7 +380,7 @@ def send_email(recipient: str, subject: str, body: str = "", draft_id: str = "")
         return f"Email sent to {clean_to} with subject '{clean_subject}'."
     except (FileNotFoundError, RefreshError) as exc:
         return _auth_error_message(exc)
-    except (TimeoutError, socket.timeout):
+    except TimeoutError:
         # Let graph.py record UNKNOWN so an email is never blindly double-sent
         raise
     except HttpError as exc:

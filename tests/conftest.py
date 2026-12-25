@@ -1,8 +1,8 @@
 import pytest
 
-from os_agent import config
-from os_agent.safety import emergency_stop
-from os_agent.tools import browser_tools, coding_fallback, coding_tools, gmail_tools
+from sentineldesk import config
+from sentineldesk.safety import emergency_stop
+from sentineldesk.tools import browser_tools, coding_fallback, coding_tools, gmail_tools
 
 
 @pytest.fixture(autouse=True)

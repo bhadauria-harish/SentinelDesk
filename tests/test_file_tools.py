@@ -1,5 +1,5 @@
-from os_agent import config
-from os_agent.tools.file_tools import create_folder, list_files, search_files
+from sentineldesk import config
+from sentineldesk.tools.file_tools import create_folder, list_files, search_files
 
 
 def test_blocks_path_outside_approved_folders(tmp_path, monkeypatch):

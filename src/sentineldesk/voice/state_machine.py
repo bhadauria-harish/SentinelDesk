@@ -3,10 +3,10 @@ from collections.abc import Callable
 from enum import Enum, auto
 from typing import Any
 
-from os_agent import config
-from os_agent.voice.audio_io import AudioIO
-from os_agent.voice.ducking import AudioDucker
-from os_agent.voice.wake_word import WakeWordListener
+from sentineldesk import config
+from sentineldesk.voice.audio_io import AudioIO
+from sentineldesk.voice.ducking import AudioDucker
+from sentineldesk.voice.wake_word import WakeWordListener
 
 
 class VoiceState(Enum):

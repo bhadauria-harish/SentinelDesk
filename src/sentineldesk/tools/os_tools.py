@@ -11,7 +11,7 @@ import psutil
 from langchain_core.tools import tool
 from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
 
-from os_agent import config
+from sentineldesk import config
 
 # Curated Windows app registry (name -> executable or URI)
 # Curated Windows app registry (name -> executable or URI)

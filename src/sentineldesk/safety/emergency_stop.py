@@ -1,8 +1,8 @@
 import ctypes
-from ctypes import wintypes
 import os
 import threading
-from typing import Callable
+from collections.abc import Callable
+from ctypes import wintypes
 
 _STOP_EVENT = threading.Event()
 _CALLBACKS_LOCK = threading.Lock()
@@ -26,7 +26,7 @@ def request_stop(reason: str = "Emergency stop hotkey pressed") -> None:
     for cb in callbacks:
         try:
             cb()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - one failing hook must not block other stop hooks
             print(f"[warn] Stop callback error: {exc}")
 
 
@@ -122,8 +122,8 @@ class GlobalStopHotkey:
         if os.name == "nt" and self._win_tid is not None:
             try:
                 ctypes.windll.user32.PostThreadMessageW(self._win_tid, _WM_QUIT, 0, 0)
-            except Exception:
-                pass
+            except OSError as exc:
+                print(f"[warn] Failed to signal emergency stop thread: {exc}")
         if self._thread is not None:
             self._thread.join(timeout=1.5)
             self._thread = None

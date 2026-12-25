@@ -1,4 +1,4 @@
-from os_agent.policy.permissions import PermissionLevel, evaluate_policy
+from sentineldesk.policy.permissions import PermissionLevel, evaluate_policy
 
 
 def test_undeclared_tool_is_blocked():

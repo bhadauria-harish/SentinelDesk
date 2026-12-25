@@ -4,7 +4,7 @@ from typing import Self
 import comtypes
 from pycaw.pycaw import AudioUtilities
 
-from os_agent import config
+from sentineldesk import config
 
 
 class AudioDucker:

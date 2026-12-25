@@ -4,9 +4,9 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 
-from os_agent.brain import graph as graph_module
-from os_agent.history.db import ActionHistoryDB, ExecutionStatus
-from os_agent.tools import winget_tools
+from sentineldesk.brain import graph as graph_module
+from sentineldesk.history.db import ActionHistoryDB, ExecutionStatus
+from sentineldesk.tools import winget_tools
 
 
 class _DailyQuotaError(Exception):

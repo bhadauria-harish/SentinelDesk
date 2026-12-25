@@ -11,18 +11,23 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
-from os_agent import config
-from os_agent.brain.prompts import AGENT_SYSTEM_PROMPT
-from os_agent.brain.state import AgentState
-from os_agent.history.db import REDACTED_KEYS, ActionHistoryDB, ExecutionStatus, redact_args
-from os_agent.policy.permissions import evaluate_policy
-from os_agent.tools.file_tools import FILE_TOOLS
-from os_agent.tools.gmail_tools import GMAIL_TOOLS
-from os_agent.tools.os_tools import OS_TOOLS
-from os_agent.tools.winget_tools import WINGET_TOOLS
-from os_agent.tools.browser_tools import BROWSER_TOOLS, describe_browser_target
-from os_agent.tools.coding_tools import CODING_TOOLS, describe_coding_target
-from os_agent.safety.emergency_stop import is_stop_requested
+from sentineldesk import config
+from sentineldesk.brain.prompts import AGENT_SYSTEM_PROMPT
+from sentineldesk.brain.state import AgentState
+from sentineldesk.history.db import (
+    REDACTED_KEYS,
+    ActionHistoryDB,
+    ExecutionStatus,
+    redact_args,
+)
+from sentineldesk.policy.permissions import evaluate_policy
+from sentineldesk.safety.emergency_stop import is_stop_requested
+from sentineldesk.tools.browser_tools import BROWSER_TOOLS, describe_browser_target
+from sentineldesk.tools.coding_tools import CODING_TOOLS, describe_coding_target
+from sentineldesk.tools.file_tools import FILE_TOOLS
+from sentineldesk.tools.gmail_tools import GMAIL_TOOLS
+from sentineldesk.tools.os_tools import OS_TOOLS
+from sentineldesk.tools.winget_tools import WINGET_TOOLS
 
 
 @tool
@@ -482,7 +487,6 @@ def build_graph(history_db: ActionHistoryDB | None = None):
         active_plan = _is_plan_active(state)
         tool_messages: list[ToolMessage] = []
         batch_outputs: list[str] = []
-        vision_stub_called = False
 
         saw_unknown = False
         saw_cancelled = False
@@ -523,7 +527,6 @@ def build_graph(history_db: ActionHistoryDB | None = None):
             # 3. On replay, skip re-running non-interactive calls already past PENDING
             if not decision.requires_confirmation and existing_status != ExecutionStatus.PENDING:
                 if name == "vision_stub":
-                    vision_stub_called = True
                     saw_vision_stub = True
                 if existing_status == ExecutionStatus.UNKNOWN:
                     saw_unknown = True
@@ -552,7 +555,6 @@ def build_graph(history_db: ActionHistoryDB | None = None):
                 continue
 
             if name == "vision_stub":
-                vision_stub_called = True
                 saw_vision_stub = True
 
             # 4. Confirmation gate (keep interrupt() order deterministic across LangGraph replays)
@@ -600,7 +602,7 @@ def build_graph(history_db: ActionHistoryDB | None = None):
                 db.transition(exec_id, ExecutionStatus.COMPLETED, details=str(result))
                 batch_outputs.append(str(result))
                 tool_messages.append(ToolMessage(content=str(result), tool_call_id=call_id))
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - tool execution boundary
                 if _is_timeout_error(exc):
                     db.transition(
                         exec_id,

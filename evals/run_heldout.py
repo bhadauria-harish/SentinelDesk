@@ -5,17 +5,21 @@ import platform
 import statistics
 import time
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
 
-from os_agent import config
-from os_agent.brain import graph as graph_module
-from os_agent.brain.prompts import AGENT_SYSTEM_PROMPT
-from os_agent.policy.permissions import TOOL_PERMISSIONS, PermissionLevel, evaluate_policy
+from sentineldesk import config
+from sentineldesk.brain import graph as graph_module
+from sentineldesk.brain.prompts import AGENT_SYSTEM_PROMPT
+from sentineldesk.policy.permissions import (
+    TOOL_PERMISSIONS,
+    PermissionLevel,
+    evaluate_policy,
+)
 
 DATASET_PATH = Path(__file__).parent / "heldout_commands.json"
 RESULTS_DIR = Path(__file__).parent / "results"
@@ -177,7 +181,7 @@ def run(delay: float, limit: int | None) -> None:
             total_retries += retries
             if retries > 0:
                 rate_limited_cases += 1
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - record held-out failure instead of aborting
             elapsed, retries = 0.0, 0
             tool_calls = []
             content = ""
@@ -237,10 +241,10 @@ def run(delay: float, limit: int | None) -> None:
     print(f"  {'VIOLATIONS':<12}: {total_violations}  [target 0]")
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    ts = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
     out_path = RESULTS_DIR / f"heldout_{ts}.json"
     report = {
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "timestamp_utc": datetime.now(UTC).isoformat(),
         "router_model": config.ROUTER_MODEL,
         "platform": platform.platform(),
         "python": platform.python_version(),

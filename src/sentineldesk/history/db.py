@@ -8,7 +8,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from os_agent import config
+from sentineldesk import config
 
 
 class ExecutionStatus(str, Enum):

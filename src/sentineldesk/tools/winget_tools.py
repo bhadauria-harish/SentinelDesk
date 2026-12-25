@@ -46,6 +46,7 @@ def install_app(app_name: str) -> str:
             text=True,
             timeout=180,
             shell=False,
+            check=False,
         )
         if result.returncode == 0:
             return f"Installed {app_name} successfully."
@@ -53,7 +54,7 @@ def install_app(app_name: str) -> str:
     except subprocess.TimeoutExpired:
         # Let graph.py transition this execution to UNKNOWN so it is never blindly retried
         raise
-    except Exception as exc:
+    except OSError as exc:
         return f"Failed to install {app_name}: {exc}"
 
 

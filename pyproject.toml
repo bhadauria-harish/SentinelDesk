@@ -1,7 +1,7 @@
 [project]
-name = "os-agent"
+name = "sentineldesk"
 version = "0.1.0"
-description = "Add your description here"
+description = "SentinelDesk — A voice-first, policy-enforced Windows desktop agent built with LangGraph."
 readme = "README.md"
 authors = [
     { name = "bhadauria-harish", email = "bhadauriaharish93404@gmail.com" }
@@ -31,7 +31,7 @@ dependencies = [
 ]
 
 [project.scripts]
-os-agent = "os_agent.main:main"
+sentineldesk = "sentineldesk.main:main"
 
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]

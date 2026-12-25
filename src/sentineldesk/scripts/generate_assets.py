@@ -4,7 +4,7 @@ from pathlib import Path
 import edge_tts
 import soundfile as sf
 
-from os_agent import config
+from sentineldesk import config
 
 
 async def synthesize_wav(text: str, out_path: Path, voice: str) -> None:

@@ -1,12 +1,12 @@
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 
-from os_agent import config
-from os_agent.brain import graph as graph_module
-from os_agent.history.db import ActionHistoryDB, ExecutionStatus
-from os_agent.policy.permissions import PermissionLevel, evaluate_policy
-from os_agent.tools import browser_tools
-from os_agent.tools.browser_tools import ElementMeta
+from sentineldesk import config
+from sentineldesk.brain import graph as graph_module
+from sentineldesk.history.db import ActionHistoryDB, ExecutionStatus
+from sentineldesk.policy.permissions import PermissionLevel, evaluate_policy
+from sentineldesk.tools import browser_tools
+from sentineldesk.tools.browser_tools import ElementMeta
 
 
 class _FakeBrowserSession:

@@ -2,8 +2,9 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 from urllib.parse import urlparse
-from os_agent.tools.browser_tools import inspect_browser_action_risk
-from os_agent.tools.coding_tools import inspect_coding_action_risk
+
+from sentineldesk.tools.browser_tools import inspect_browser_action_risk
+from sentineldesk.tools.coding_tools import inspect_coding_action_risk
 
 
 class PermissionLevel(str, Enum):

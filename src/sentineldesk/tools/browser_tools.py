@@ -1,15 +1,17 @@
 import atexit
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
-from dataclasses import dataclass, field
+import contextlib
+import ipaddress
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeoutError
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
-import ipaddress
 
 from langchain_core.tools import tool
 
-from os_agent import config
+from sentineldesk import config
 
 _CLOSING_TAG_RE = re.compile(r"</\s*untrusted_web_content\s*>", re.IGNORECASE)
 _OPENING_TAG_RE = re.compile(r"<\s*untrusted_web_content\s*>", re.IGNORECASE)
@@ -36,8 +38,8 @@ _SNAPSHOT_JS = """
   const maxElements = args.maxElements || 60;
   const maxTextChars = args.maxTextChars || 1500;
 
-  document.querySelectorAll('[data-os-agent-id]').forEach((el) => {
-    el.removeAttribute('data-os-agent-id');
+  document.querySelectorAll('[data-sentineldesk-id]').forEach((el) => {
+    el.removeAttribute('data-sentineldesk-id');
   });
 
   const selector = [
@@ -105,7 +107,7 @@ _SNAPSHOT_JS = """
     }
 
     const id = nextId++;
-    el.setAttribute('data-os-agent-id', String(id));
+    el.setAttribute('data-sentineldesk-id', String(id));
 
     elements.push({
       id,
@@ -415,11 +417,9 @@ class _PersistentBrowserSession:
 
     def _ensure_page(self):
         if self._page is not None:
-            try:
+            with contextlib.suppress(Exception):
                 if not self._page.is_closed():
                     return self._page
-            except Exception:
-                pass
             self._page = None
 
         if self._context is not None:
@@ -427,7 +427,7 @@ class _PersistentBrowserSession:
                 open_pages = [p for p in self._context.pages if not p.is_closed()]
                 self._page = open_pages[-1] if open_pages else self._context.new_page()
                 return self._page
-            except Exception:
+            except Exception:  # noqa: BLE001 - Playwright context may be disconnected
                 self._cleanup_sync()
 
         from playwright.sync_api import sync_playwright
@@ -481,7 +481,7 @@ class _PersistentBrowserSession:
     def _click_sync(self, element_id: int) -> dict[str, Any]:
         if self._page is None or self._page.is_closed():
             raise RuntimeError("No active browser tab is open. Call web_navigate first.")
-        locator = self._page.locator(f'[data-os-agent-id="{element_id}"]').first
+        locator = self._page.locator(f'[data-sentineldesk-id="{element_id}"]').first
         locator.scroll_into_view_if_needed()
         locator.click()
         self._page.wait_for_timeout(500)
@@ -491,12 +491,12 @@ class _PersistentBrowserSession:
     def _type_sync(self, element_id: int, text: str, press_enter: bool) -> dict[str, Any]:
         if self._page is None or self._page.is_closed():
             raise RuntimeError("No active browser tab is open. Call web_navigate first.")
-        locator = self._page.locator(f'[data-os-agent-id="{element_id}"]').first
+        locator = self._page.locator(f'[data-sentineldesk-id="{element_id}"]').first
         locator.scroll_into_view_if_needed()
         locator.click()
         try:
             locator.fill(text)
-        except Exception:
+        except Exception:  # noqa: BLE001 - fallback to typing for contenteditable widgets
             self._page.keyboard.type(text, delay=20)
         if press_enter:
             locator.press("Enter")
@@ -525,15 +525,11 @@ class _PersistentBrowserSession:
 
     def _cleanup_sync(self) -> None:
         if self._context is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._context.close()
-            except Exception:
-                pass
         if self._pw is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._pw.stop()
-            except Exception:
-                pass
         self._page = None
         self._context = None
         self._pw = None
@@ -559,10 +555,8 @@ class _PersistentBrowserSession:
             executor = self._executor
             self._executor = None
         if executor is not None:
-            try:
+            with contextlib.suppress(Exception):
                 executor.submit(self._cleanup_sync).result(timeout=5.0)
-            except Exception:
-                pass
             executor.shutdown(wait=False)
         else:
             reset_snapshot_state()
@@ -664,10 +658,8 @@ def open_profile_for_manual_login(start_url: str = "https://www.google.com") -> 
         )
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         page.goto(start_url, wait_until="domcontentloaded")
-        try:
+        with contextlib.suppress(Exception):
             ctx.wait_for_event("close", timeout=0)
-        except Exception:
-            pass
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from os_agent.brain import graph as graph_module
-from os_agent.history.db import ActionHistoryDB
-from os_agent.safety.emergency_stop import clear_stop, request_stop
+from sentineldesk.brain import graph as graph_module
+from sentineldesk.history.db import ActionHistoryDB
+from sentineldesk.safety.emergency_stop import clear_stop, request_stop
 
 
 class _ScriptedLLM:

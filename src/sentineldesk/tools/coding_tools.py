@@ -1,16 +1,16 @@
-from dataclasses import dataclass
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from langchain_core.tools import tool
 
-from os_agent import config
-from os_agent.tools.coding_fallback import run_langgraph_coding_fallback
+from sentineldesk import config
+from sentineldesk.tools.coding_fallback import run_langgraph_coding_fallback
 
 _CLOSING_TAG_RE = re.compile(r"</\s*untrusted_code_content\s*>", re.IGNORECASE)
 _OPENING_TAG_RE = re.compile(r"<\s*untrusted_code_content\s*>", re.IGNORECASE)
@@ -85,9 +85,7 @@ def _is_sensitive_path(path: Path, workspace_root: Path) -> bool:
     name = path.name.lower()
     if name in _SENSITIVE_FILE_NAMES or name.startswith(".env."):
         return True
-    if path.suffix.lower() in _SENSITIVE_EXTENSIONS:
-        return True
-    return False
+    return path.suffix.lower() in _SENSITIVE_EXTENSIONS
 
 
 def _resolve_workspace_dir(project_dir: str) -> tuple[bool, Path | None, str]:
@@ -99,7 +97,7 @@ def _resolve_workspace_dir(project_dir: str) -> tuple[bool, Path | None, str]:
     if not raw or raw in {".", "current", "current project", "workspace"}:
         candidate = roots[0]
     else:
-        # Allow shorthand matching an approved workspace folder name (e.g., "voice-os-agent")
+        # Allow shorthand matching an approved workspace folder name (e.g., "SentinelDesk")
         matched = next((r for r in roots if r.name.lower() == raw.lower()), None)
         if matched is not None:
             candidate = matched
@@ -297,6 +295,7 @@ def _run_external_agent_process(
             errors="replace",
             timeout=timeout_s,
             shell=False,
+            check=False,
             stdin=subprocess.DEVNULL,
         )
     except subprocess.TimeoutExpired as exc:

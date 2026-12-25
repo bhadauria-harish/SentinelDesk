@@ -1,11 +1,12 @@
 import queue
+from pathlib import Path
 
 import numpy as np
 import sounddevice as sd
 from openwakeword.model import Model
 
-from os_agent import config
-from os_agent.voice.audio_io import resolve_input_device
+from sentineldesk import config
+from sentineldesk.voice.audio_io import resolve_input_device
 
 
 class WakeWordListener:
@@ -16,8 +17,16 @@ class WakeWordListener:
         wake_word: str = config.WAKE_WORD,
         threshold: float = config.WAKE_WORD_THRESHOLD,
     ) -> None:
-        self.wake_word = wake_word
+        self.wake_word = str(wake_word)
         self.threshold = threshold
+        wake_path = Path(self.wake_word)
+        if wake_path.suffix.lower() == ".onnx" and not wake_path.exists():
+            raise FileNotFoundError(
+                f"Custom wake-word model not found: {wake_path}. "
+                "Place your trained .onnx file in assets/models/ or set WAKE_WORD to a built-in model."
+            )
+        # openWakeWord keys prediction scores by model stem for custom .onnx paths
+        self._model_key = wake_path.stem if wake_path.suffix.lower() == ".onnx" else self.wake_word
         self._model = Model(
             wakeword_models=[self.wake_word],
             inference_framework="onnx",
@@ -57,7 +66,7 @@ class WakeWordListener:
                     chunk = np.interp(x_new, x_old, chunk).astype(np.int16)
 
                 prediction = self._model.predict(chunk)
-                score = float(prediction.get(self.wake_word, 0.0))
+                score = float(prediction.get(self._model_key, 0.0))
 
                 if score >= self.threshold:
                     self._model.reset()

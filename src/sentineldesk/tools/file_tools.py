@@ -3,7 +3,7 @@ from pathlib import Path
 
 from langchain_core.tools import tool
 
-from os_agent import config
+from sentineldesk import config
 
 _ALLOWED_CREATE_EXTENSIONS = {".txt", ".md", ".json", ".csv", ".yaml", ".yml", ".py", ".log"}
 _MAX_CREATE_FILE_CHARS = 50_000
