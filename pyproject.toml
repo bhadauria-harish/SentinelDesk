@@ -20,6 +20,7 @@ dependencies = [
     "numpy>=2.5.5",
     "onnxruntime>=1.32.0",
     "openwakeword",
+    "playwright>=1.66.1",
     "psutil>=7.2.2",
     "pycaw>=20260927",
     "pydantic-settings>=2.16.4",

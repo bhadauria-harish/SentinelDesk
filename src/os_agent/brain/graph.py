@@ -20,6 +20,7 @@ from os_agent.tools.file_tools import FILE_TOOLS
 from os_agent.tools.gmail_tools import GMAIL_TOOLS
 from os_agent.tools.os_tools import OS_TOOLS
 from os_agent.tools.winget_tools import WINGET_TOOLS
+from os_agent.tools.browser_tools import BROWSER_TOOLS, describe_browser_target
 
 
 @tool
@@ -35,6 +36,7 @@ TOOLS = [
     *FILE_TOOLS,
     *WINGET_TOOLS,
     *GMAIL_TOOLS,
+    *BROWSER_TOOLS,
 ]
 TOOL_MAP = {t.name: t for t in TOOLS}
 APPROVE_WORDS = {"yes", "y", "confirm", "do it", "go ahead", "approve"}
@@ -173,6 +175,9 @@ def _tool_rounds_in_current_turn(messages: list[Any]) -> int:
 
 def _format_confirmation_question(name: str, args: dict[str, Any]) -> str:
     """Builds a spoken confirmation prompt naming the target without leaking redacted fields."""
+    browser_prompt = describe_browser_target(name, args)
+    if browser_prompt:
+        return browser_prompt
     if name == "send_email":
         recipient = str(args.get("recipient", "")).strip()
         subject = str(args.get("subject", "")).strip()

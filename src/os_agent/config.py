@@ -92,3 +92,23 @@ def get_secrets() -> Secrets:
     return Secrets()
 
 GMAIL_DRY_RUN = True  # Set False only when you actually want to send real mail
+
+# Browser automation (Playwright Layer 2 — hardened visible Chrome)
+BROWSER_PROFILE_DIR = DATA_DIR / "browser_profile"
+BROWSER_CHANNEL = "chrome"      # Uses installed Google Chrome visibly
+BROWSER_TIMEOUT_S = 20.0
+BROWSER_HEADLESS = False        # Visible window so you can watch every action
+BROWSER_SLOW_MO_MS = 250        # Paced actions so steps are easy to follow
+BROWSER_MAX_ELEMENTS = 60
+BROWSER_MAX_TEXT_CHARS = 1500
+
+# Browser security guardrails
+BROWSER_BLOCK_PRIVATE_NETWORKS = True
+BROWSER_APPROVE_ALL_CLICKS = False  # Set True for strict mode (confirm every click)
+# Optional strict allowlist (empty = allow public web minus BROWSER_BLOCKED_DOMAINS)
+BROWSER_ALLOWED_DOMAINS: tuple[str, ...] = ()
+BROWSER_BLOCKED_DOMAINS: tuple[str, ...] = (
+    "accounts.google.com",
+    "myaccount.google.com",
+    "passwords.google.com",
+)

@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 from urllib.parse import urlparse
+from os_agent.tools.browser_tools import inspect_browser_action_risk
 
 
 class PermissionLevel(str, Enum):
@@ -32,6 +33,12 @@ TOOL_PERMISSIONS: dict[str, PermissionLevel] = {
     "send_email": PermissionLevel.DUAL_APPROVAL,
     "install_app": PermissionLevel.DUAL_APPROVAL,
     "create_plan": PermissionLevel.AUTO,
+    # Layer 2: Persistent Web Automation (DOM-backed escalation in evaluate_policy)
+    "web_navigate": PermissionLevel.AUTO,
+    "web_snapshot": PermissionLevel.AUTO,
+    "web_click": PermissionLevel.AUTO,
+    "web_type": PermissionLevel.AUTO,
+    "web_scroll": PermissionLevel.AUTO,
     # Fallback
     "vision_stub": PermissionLevel.AUTO,
 }
@@ -74,6 +81,26 @@ def evaluate_policy(tool_name: str, args: dict[str, Any] | None = None) -> Polic
                 allowed=False,
                 requires_confirmation=False,
                 reason=f"Blocked unsafe or invalid URL: '{url or 'missing'}'.",
+            )
+
+    # DOM-backed browser policy: block sensitive/file-upload fields and escalate write/submit actions
+    if tool_name in {"web_navigate", "web_snapshot", "web_click", "web_type", "web_scroll"}:
+        verdict, reason = inspect_browser_action_risk(tool_name, args)
+        if verdict == "blocked":
+            return PolicyDecision(
+                tool_name=tool_name,
+                level=PermissionLevel.BLOCKED,
+                allowed=False,
+                requires_confirmation=False,
+                reason=reason,
+            )
+        if verdict == "approval":
+            return PolicyDecision(
+                tool_name=tool_name,
+                level=PermissionLevel.APPROVAL,
+                allowed=True,
+                requires_confirmation=True,
+                reason=reason,
             )
 
     requires_confirm = base_level in {PermissionLevel.APPROVAL, PermissionLevel.DUAL_APPROVAL}
