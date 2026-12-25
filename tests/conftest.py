@@ -1,6 +1,7 @@
 import pytest
 
 from os_agent import config
+from os_agent.safety import emergency_stop
 from os_agent.tools import browser_tools, coding_fallback, coding_tools, gmail_tools
 
 
@@ -32,5 +33,7 @@ def _block_live_external_services(monkeypatch):
     monkeypatch.setattr(coding_tools, "_run_external_agent_process", _blocked_coding_cli)
     monkeypatch.setattr(coding_fallback, "_build_coding_llm", _blocked_coding_llm)
     browser_tools.reset_snapshot_state()
+    emergency_stop.clear_stop()
     yield
     browser_tools.reset_snapshot_state()
+    emergency_stop.clear_stop()

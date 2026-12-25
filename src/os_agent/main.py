@@ -2,12 +2,21 @@ import json
 from datetime import datetime, timezone
 from typing import Any
 
+import sounddevice as sd
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 
 from os_agent import config
 from os_agent.brain.graph import build_graph
 from os_agent.history.db import ActionHistoryDB
+from os_agent.safety.emergency_stop import (
+    GlobalStopHotkey,
+    clear_stop,
+    is_stop_requested,
+    register_stop_callback,
+    unregister_stop_callback,
+)
+from os_agent.tools.browser_tools import close_browser_session
 from os_agent.voice.state_machine import VoiceStateMachine
 
 
@@ -41,6 +50,7 @@ def main() -> None:
                 "transcript_chars": len(transcript),
                 "was_confirmation_reply": False,
                 "paused_for_approval": False,
+                "emergency_stopped": False,
                 "tools": [],
                 "error": None,
             }
@@ -52,12 +62,22 @@ def main() -> None:
 
             if state.next:
                 last_turn_meta["was_confirmation_reply"] = True
+                # If Ctrl+Alt+X was hit while waiting for approval, force-cancel cleanly in SQLite
+                if is_stop_requested():
+                    last_turn_meta["emergency_stopped"] = True
+                    clear_stop()
+                    graph.invoke(Command(resume="cancel"), thread_config)
+                    return "Emergency stop triggered. Pending action cancelled."
                 result = graph.invoke(Command(resume=transcript), thread_config)
             else:
+                clear_stop()
                 result = graph.invoke(
                     {"messages": [HumanMessage(content=transcript)]},
                     thread_config,
                 )
+
+            if is_stop_requested():
+                last_turn_meta["emergency_stopped"] = True
 
             new_messages = result.get("messages", [])[prev_len:]
             last_turn_meta["tools"] = _extract_tool_names(new_messages)
@@ -87,16 +107,30 @@ def main() -> None:
         try:
             state = graph.get_state(thread_config)
             if state.next:
+                clear_stop()
                 graph.invoke(Command(resume="cancel"), thread_config)
         except Exception as exc:
             print(f"[warn] Failed to clear pending interrupt ({type(exc).__name__}): {exc}")
+
+    stop_hotkey = GlobalStopHotkey()
+    register_stop_callback(sd.stop)
+    stop_hotkey.start()
 
     vm = VoiceStateMachine(
         on_command=handle_voice_command,
         on_session_end=clear_pending_interrupt,
         on_turn_metrics=record_turn_metrics,
     )
-    vm.run_forever()
+
+    try:
+        vm.run_forever()
+    except KeyboardInterrupt:
+        print("\n[info] Shutting down voice agent...")
+    finally:
+        clear_pending_interrupt()
+        stop_hotkey.stop()
+        unregister_stop_callback(sd.stop)
+        close_browser_session()
 
 
 if __name__ == "__main__":

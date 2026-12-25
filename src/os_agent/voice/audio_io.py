@@ -149,6 +149,11 @@ class AudioIO:
             file=("command.wav", wav_bytes),
             model=config.STT_MODEL,
             language="en",
+            prompt=(
+                "Jarvis, WhatsApp, Chrome, Edge, VS Code, Spotify, Calculator, Notepad, "
+                "File Explorer, Task Manager, Settings, Desktop, Downloads, Documents, "
+                "Antigravity, GitHub, Instagram, Gmail."
+            ),
             response_format="text",
         )
         return str(response).strip()

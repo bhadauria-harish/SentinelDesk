@@ -25,6 +25,7 @@ TOOL_PERMISSIONS: dict[str, PermissionLevel] = {
     "list_files": PermissionLevel.AUTO,
     "search_files": PermissionLevel.AUTO,
     "create_folder": PermissionLevel.AUTO,
+    "create_file": PermissionLevel.AUTO,
     "move_file": PermissionLevel.APPROVAL,
     "open_folder": PermissionLevel.AUTO,
     # Layer 1: Connected & Irreversible

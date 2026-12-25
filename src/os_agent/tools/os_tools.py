@@ -14,6 +14,7 @@ from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
 from os_agent import config
 
 # Curated Windows app registry (name -> executable or URI)
+# Curated Windows app registry (name -> executable or URI)
 APP_REGISTRY: dict[str, str] = {
     "calculator": "calc.exe",
     "notepad": "notepad.exe",
@@ -28,6 +29,8 @@ APP_REGISTRY: dict[str, str] = {
     "vs code": "code",
     "visual studio code": "code",
     "spotify": "spotify",
+    "whatsapp": "whatsapp:",
+    "whats app": "whatsapp:",
 }
 
 # Windows virtual-key codes for media control (no extra dependencies)
@@ -44,7 +47,7 @@ MEDIA_VK_CODES: dict[str, int] = {
 
 @tool
 def open_application(app_name: str) -> str:
-    """Open a supported Windows application (e.g., Calculator, Notepad, VS Code, Chrome, Spotify, Explorer, Settings)."""
+    """Open a supported Windows application (e.g., Calculator, Notepad, VS Code, Chrome, Spotify, WhatsApp, Explorer, Settings)."""
     key = app_name.strip().lower()
     target = APP_REGISTRY.get(key)
     if not target:

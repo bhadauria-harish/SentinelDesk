@@ -22,6 +22,7 @@ from os_agent.tools.os_tools import OS_TOOLS
 from os_agent.tools.winget_tools import WINGET_TOOLS
 from os_agent.tools.browser_tools import BROWSER_TOOLS, describe_browser_target
 from os_agent.tools.coding_tools import CODING_TOOLS, describe_coding_target
+from os_agent.safety.emergency_stop import is_stop_requested
 
 
 @tool
@@ -286,6 +287,16 @@ def build_graph(history_db: ActionHistoryDB | None = None):
         msgs = state["messages"]
         state_update: dict[str, Any] = {}
 
+        if is_stop_requested():
+            return {
+                "messages": [
+                    AIMessage(
+                        content="Emergency stop triggered. I cancelled the remaining actions."
+                    )
+                ],
+                **_empty_plan_state(),
+            }
+
         # Clear any leftover plan from an earlier turn when a new user command arrives
         if msgs and isinstance(msgs[-1], HumanMessage) and state.get("plan"):
             state_update.update(_empty_plan_state())
@@ -477,16 +488,18 @@ def build_graph(history_db: ActionHistoryDB | None = None):
         saw_cancelled = False
         saw_failed_or_denied = False
         saw_vision_stub = False
+        saw_stopped = False
 
         for tool_call in tool_calls:
             name = tool_call["name"]
             args = tool_call["args"]
             call_id = tool_call["id"]
 
-            if name == "vision_stub" and vision_stub_called:
+            if is_stop_requested():
+                saw_stopped = True
                 tool_messages.append(
                     ToolMessage(
-                        content="Duplicate vision_stub call skipped.",
+                        content="Cancelled by emergency stop.",
                         tool_call_id=call_id,
                     )
                 )
@@ -618,6 +631,17 @@ def build_graph(history_db: ActionHistoryDB | None = None):
             tc["name"] == "vision_stub" for tc in tool_calls
         )
         max_rounds = MAX_PLAN_ROUNDS_PER_TURN if active_plan else MAX_TOOL_ROUNDS_PER_TURN
+        
+        if saw_stopped or is_stop_requested():
+            return {
+                "messages": [
+                    *tool_messages,
+                    AIMessage(
+                        content="Emergency stop triggered. I cancelled the remaining actions."
+                    ),
+                ],
+                **_empty_plan_state(),
+            }
 
         if active_plan:
             updated_plan = [dict(s) for s in (state.get("plan") or [])]

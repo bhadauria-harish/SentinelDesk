@@ -5,6 +5,9 @@ from langchain_core.tools import tool
 
 from os_agent import config
 
+_ALLOWED_CREATE_EXTENSIONS = {".txt", ".md", ".json", ".csv", ".yaml", ".yml", ".py", ".log"}
+_MAX_CREATE_FILE_CHARS = 50_000
+
 
 def _resolve_approved_path(folder: str) -> Path:
     """Resolves a folder name or path and ensures it stays inside APPROVED_FOLDERS."""
@@ -106,6 +109,43 @@ def create_folder(folder_name: str, parent_folder: str = "Desktop") -> str:
         return f"Could not create folder '{cleaned_name}': {exc}"
     return f"Created folder '{new_dir.name}' in {parent.name}."
 
+@tool
+def create_file(filename: str, folder: str = "Desktop", content: str = "") -> str:
+    """Create a new text, markdown, or code file (e.g., notes.md) inside an approved folder (Desktop, Documents, or Downloads). Never overwrites existing files."""
+    clean_name = filename.strip()
+    if not clean_name or clean_name in {".", ".."} or any(sep in clean_name for sep in ("/", "\\", ":")):
+        return f"Access denied: invalid filename '{filename}'."
+
+    suffix = Path(clean_name).suffix.lower()
+    if suffix not in _ALLOWED_CREATE_EXTENSIONS:
+        allowed = ", ".join(sorted(_ALLOWED_CREATE_EXTENSIONS))
+        return f"Access denied: extension '{suffix or '(none)'}' is not allowed. Supported: {allowed}."
+
+    if len(content) > _MAX_CREATE_FILE_CHARS:
+        return f"Content exceeds maximum allowed size ({_MAX_CREATE_FILE_CHARS} characters)."
+
+    try:
+        target_dir = _resolve_approved_path(folder)
+        target_file = _resolve_approved_path(str(target_dir / clean_name))
+    except PermissionError as exc:
+        return str(exc)
+
+    if not target_dir.exists() or not target_dir.is_dir():
+        return f"Folder '{folder}' does not exist."
+
+    if target_file.parent != target_dir:
+        return f"Access denied: '{filename}' escapes approved folder."
+
+    try:
+        with target_file.open("x", encoding="utf-8") as f:
+            f.write(content)
+    except FileExistsError:
+        return f"File '{target_file.name}' already exists in {target_dir.name} and was not overwritten."
+    except OSError as exc:
+        return f"Could not create file '{clean_name}': {exc}"
+
+    return f"Created file '{target_file.name}' in {target_dir.name}."
+
 
 @tool
 def open_folder(folder: str = "Downloads") -> str:
@@ -125,4 +165,4 @@ def open_folder(folder: str = "Downloads") -> str:
     return f"Opened {target.name} in File Explorer."
 
 
-FILE_TOOLS = [list_files, search_files, create_folder, open_folder]
+FILE_TOOLS = [list_files, search_files, create_folder, create_file, open_folder]
