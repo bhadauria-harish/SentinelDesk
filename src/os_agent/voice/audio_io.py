@@ -3,17 +3,32 @@ import io
 import queue
 import tempfile
 import time
+from collections import deque
 from pathlib import Path
-import torch
 
 import edge_tts
 import numpy as np
 import sounddevice as sd
 import soundfile as sf
+import torch
 from groq import Groq
 from silero_vad import load_silero_vad
 
 from os_agent import config
+
+
+def resolve_input_device(device_index: int | None = config.MIC_DEVICE_INDEX) -> int | None:
+    """Returns configured input device if available, else falls back to system default (None)."""
+    if device_index is None:
+        return None
+    try:
+        info = sd.query_devices(device_index, "input")
+        if info.get("max_input_channels", 0) > 0:
+            return device_index
+    except (ValueError, sd.PortAudioError):
+        pass
+    print(f"[audio_io] Mic device {device_index} unavailable; falling back to default input.")
+    return None
 
 
 class AudioIO:
@@ -54,9 +69,10 @@ class AudioIO:
         Listens with Silero VAD up to `timeout_seconds`.
         Returns 16 kHz mono WAV bytes if valid speech is detected, else None (zero API cost).
         """
-        device_info = sd.query_devices(config.MIC_DEVICE_INDEX, "input")
+        device = resolve_input_device()
+        device_info = sd.query_devices(device, "input")
         native_sr = int(device_info["default_samplerate"])
-        native_blocksize = int(round(config.VAD_CHUNK_SIZE * native_sr / config.SAMPLE_RATE))
+        native_blocksize = round(config.VAD_CHUNK_SIZE * native_sr / config.SAMPLE_RATE)
         chunk_duration = config.VAD_CHUNK_SIZE / config.SAMPLE_RATE  # 0.032s
 
         audio_queue: queue.Queue[np.ndarray] = queue.Queue()
@@ -67,14 +83,16 @@ class AudioIO:
             audio_queue.put(indata[:, 0].copy())
 
         self._vad.reset_states()
+        pre_roll: deque[np.ndarray] = deque(maxlen=8)  # ~256ms lead-in to prevent clipping
         recorded_chunks: list[np.ndarray] = []
         speech_started = False
         speech_duration = 0.0
         silence_duration = 0.0
         start_time = time.monotonic()
+        recording_start = start_time
 
         with sd.InputStream(
-            device=config.MIC_DEVICE_INDEX,
+            device=device,
             samplerate=native_sr,
             channels=config.CHANNELS,
             dtype="float32",
@@ -85,7 +103,10 @@ class AudioIO:
                 if not speech_started and (time.monotonic() - start_time) >= timeout_seconds:
                     return None
 
-                chunk = audio_queue.get()
+                try:
+                    chunk = audio_queue.get(timeout=2.0)
+                except queue.Empty as exc:
+                    raise TimeoutError("Microphone stopped delivering audio.") from exc
 
                 if native_sr != config.SAMPLE_RATE:
                     x_old = np.linspace(0, 1, len(chunk), endpoint=False)
@@ -98,6 +119,8 @@ class AudioIO:
                     if not speech_started:
                         speech_started = True
                         recording_start = time.monotonic()
+                        recorded_chunks.extend(pre_roll)
+                        pre_roll.clear()
                     speech_duration += chunk_duration
                     silence_duration = 0.0
                     recorded_chunks.append(chunk)
@@ -106,6 +129,8 @@ class AudioIO:
                     recorded_chunks.append(chunk)
                     if silence_duration >= config.END_OF_SPEECH_SILENCE:
                         break
+                else:
+                    pre_roll.append(chunk)
 
                 if speech_started and (time.monotonic() - recording_start) >= config.MAX_RECORDING_SECONDS:
                     break

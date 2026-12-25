@@ -1,9 +1,11 @@
 import queue
+
 import numpy as np
 import sounddevice as sd
 from openwakeword.model import Model
 
 from os_agent import config
+from os_agent.voice.audio_io import resolve_input_device
 
 
 class WakeWordListener:
@@ -23,9 +25,10 @@ class WakeWordListener:
 
     def wait_for_wake_word(self) -> float:
         """Blocks until wake word is detected, then closes the mic and returns the score."""
-        device_info = sd.query_devices(config.MIC_DEVICE_INDEX, "input")
+        device = resolve_input_device()
+        device_info = sd.query_devices(device, "input")
         native_sr = int(device_info["default_samplerate"])
-        native_blocksize = int(round(config.WAKE_CHUNK_SIZE * native_sr / config.SAMPLE_RATE))
+        native_blocksize = round(config.WAKE_CHUNK_SIZE * native_sr / config.SAMPLE_RATE)
 
         audio_queue: queue.Queue[np.ndarray] = queue.Queue()
 
@@ -35,7 +38,7 @@ class WakeWordListener:
             audio_queue.put(indata[:, 0].copy())
 
         with sd.InputStream(
-            device=config.MIC_DEVICE_INDEX,
+            device=device,
             samplerate=native_sr,
             channels=config.CHANNELS,
             dtype="int16",
@@ -43,7 +46,10 @@ class WakeWordListener:
             callback=_callback,
         ):
             while True:
-                chunk = audio_queue.get()
+                try:
+                    chunk = audio_queue.get(timeout=2.0)
+                except queue.Empty as exc:
+                    raise TimeoutError("Microphone stopped delivering audio.") from exc
 
                 if native_sr != config.SAMPLE_RATE:
                     x_old = np.linspace(0, 1, len(chunk), endpoint=False)

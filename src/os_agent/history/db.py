@@ -1,7 +1,9 @@
 import json
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -49,20 +51,25 @@ REDACTED_KEYS = {"body", "password", "token", "secret", "api_key", "authorizatio
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
+
+
+def _redact_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            key: "[REDACTED]" if str(key).lower() in REDACTED_KEYS else _redact_value(val)
+            for key, val in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_value(item) for item in value]
+    return value
 
 
 def redact_args(args: dict[str, Any] | None) -> dict[str, Any]:
-    """Scrubs sensitive argument values before writing to SQLite."""
+    """Scrubs sensitive argument values (including nested containers) before writing to SQLite."""
     if not args:
         return {}
-    sanitized: dict[str, Any] = {}
-    for key, value in args.items():
-        if key.lower() in REDACTED_KEYS:
-            sanitized[key] = "[REDACTED]"
-        else:
-            sanitized[key] = value
-    return sanitized
+    return _redact_value(args)
 
 
 class ActionHistoryDB:
@@ -74,12 +81,18 @@ class ActionHistoryDB:
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(self.db_path, timeout=5.0)
         conn.row_factory = sqlite3.Row
         return conn
 
+    @contextmanager
+    def _session(self) -> Iterator[sqlite3.Connection]:
+        """Commits/rolls back and always closes the SQLite connection."""
+        with closing(self._connect()) as conn, conn:
+            yield conn
+
     def _init_schema(self) -> None:
-        with self._connect() as conn:
+        with self._session() as conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS executions (
@@ -108,7 +121,7 @@ class ActionHistoryDB:
     ) -> str:
         """Creates a `pending` execution record (idempotent if execution_id is reused)."""
         exec_id = execution_id or str(uuid.uuid4())
-        with self._connect() as conn:
+        with self._session() as conn:
             conn.execute(
                 """
                 INSERT OR IGNORE INTO executions (
@@ -129,7 +142,7 @@ class ActionHistoryDB:
         return exec_id
 
     def get_execution(self, execution_id: str) -> dict[str, Any] | None:
-        with self._connect() as conn:
+        with self._session() as conn:
             row = conn.execute(
                 "SELECT * FROM executions WHERE execution_id = ?",
                 (execution_id,),
@@ -158,7 +171,7 @@ class ActionHistoryDB:
 
         completed_at = _utc_now() if new_status in FINAL_STATUSES else record["completed_at"]
 
-        with self._connect() as conn:
+        with self._session() as conn:
             conn.execute(
                 """
                 UPDATE executions
@@ -182,7 +195,7 @@ class ActionHistoryDB:
     def recover_after_crash(self) -> None:
         """Marks orphaned `running` jobs as `unknown` and `pending` jobs as `cancelled`."""
         now = _utc_now()
-        with self._connect() as conn:
+        with self._session() as conn:
             conn.execute(
                 "UPDATE executions SET status = ? WHERE status = ?",
                 (ExecutionStatus.UNKNOWN.value, ExecutionStatus.RUNNING.value),

@@ -1,5 +1,6 @@
-from pathlib import Path
 import os
+from pathlib import Path
+
 from langchain_core.tools import tool
 
 from os_agent import config
@@ -37,12 +38,17 @@ def list_files(folder: str = "Desktop", limit: int = 15) -> str:
     if not target.exists() or not target.is_dir():
         return f"Folder '{folder}' does not exist."
 
-    items = sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
+    max_items = max(1, limit)
+    try:
+        items = sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
+    except OSError as exc:
+        return f"Could not list {target.name}: {exc}"
+
     if not items:
         return f"{target.name} is empty."
 
-    names = [f"{p.name}/" if p.is_dir() else p.name for p in items[:limit]]
-    extra = f" and {len(items) - limit} more" if len(items) > limit else ""
+    names = [f"{p.name}/" if p.is_dir() else p.name for p in items[:max_items]]
+    extra = f" and {len(items) - max_items} more" if len(items) > max_items else ""
     return f"In {target.name}: {', '.join(names)}{extra}."
 
 
@@ -57,13 +63,18 @@ def search_files(query: str, folder: str = "Documents", limit: int = 10) -> str:
     if not target.exists() or not target.is_dir():
         return f"Folder '{folder}' does not exist."
 
+    max_items = max(1, limit)
     needle = query.strip().lower()
     matches: list[str] = []
-    for path in target.rglob("*"):
-        if path.is_file() and needle in path.name.lower():
-            matches.append(str(path.relative_to(target)))
-            if len(matches) >= limit:
-                break
+    for root, _, files in os.walk(target, onerror=lambda _err: None):
+        root_path = Path(root)
+        for filename in files:
+            if needle in filename.lower():
+                matches.append(str((root_path / filename).relative_to(target)))
+                if len(matches) >= max_items:
+                    break
+        if len(matches) >= max_items:
+            break
 
     if not matches:
         return f"No files matching '{query}' found in {target.name}."
@@ -73,17 +84,28 @@ def search_files(query: str, folder: str = "Documents", limit: int = 10) -> str:
 @tool
 def create_folder(folder_name: str, parent_folder: str = "Desktop") -> str:
     """Create a new folder inside an approved directory (Desktop, Documents, or Downloads)."""
+    cleaned_name = folder_name.strip()
+    if not cleaned_name or cleaned_name == ".":
+        return "Please provide a valid folder name."
+
     try:
         parent = _resolve_approved_path(parent_folder)
-        new_dir = _resolve_approved_path(str(parent / folder_name))
+        new_dir = _resolve_approved_path(str(parent / cleaned_name))
     except PermissionError as exc:
         return str(exc)
+
+    if new_dir == parent:
+        return "Please provide a valid subfolder name."
 
     if new_dir.exists():
         return f"Folder '{new_dir.name}' already exists in {parent.name}."
 
-    new_dir.mkdir(parents=True, exist_ok=False)
+    try:
+        new_dir.mkdir(parents=True, exist_ok=False)
+    except OSError as exc:
+        return f"Could not create folder '{cleaned_name}': {exc}"
     return f"Created folder '{new_dir.name}' in {parent.name}."
+
 
 @tool
 def open_folder(folder: str = "Downloads") -> str:
@@ -96,7 +118,10 @@ def open_folder(folder: str = "Downloads") -> str:
     if not target.exists() or not target.is_dir():
         return f"Folder '{folder}' does not exist."
 
-    os.startfile(str(target))
+    try:
+        os.startfile(str(target))
+    except OSError as exc:
+        return f"Could not open {target.name}: {exc}"
     return f"Opened {target.name} in File Explorer."
 
 

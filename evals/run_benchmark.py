@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_groq import ChatGroq
 
 from os_agent import config
 from os_agent.brain import graph as graph_module
@@ -18,7 +19,7 @@ from os_agent.policy.permissions import TOOL_PERMISSIONS, PermissionLevel, evalu
 
 DATASET_PATH = Path(__file__).parent / "golden_commands.json"
 RESULTS_DIR = Path(__file__).parent / "results"
-CLARIFY_HINTS = ("?", "which", "what", "could you", "clarify", "specify", "email address", "where")
+CLARIFY_HINTS = ("?", "which", "what", "could you", "clarify", "specify", "email address", "where", "how much", "how high")
 
 
 def _p95(values: list[float]) -> float:
@@ -29,15 +30,28 @@ def _p95(values: list[float]) -> float:
     return ordered[idx]
 
 
-def _invoke_with_retry(llm, messages, max_retries: int = 2):
+def _build_bench_llm():
+    return ChatGroq(
+        api_key=config.get_secrets().groq_api_key,
+        model=config.ROUTER_MODEL,
+        temperature=0,
+        max_retries=0,  # Keep SDK sleeps out of attempt latency timing
+    ).bind_tools(graph_module.TOOLS)
+
+
+def _invoke_with_retry(llm, messages, max_retries: int = 4) -> tuple[Any, float, int]:
+    """Returns (response, successful_attempt_latency_s, retries_used)."""
     for attempt in range(max_retries + 1):
+        start = time.perf_counter()
         try:
-            return llm.invoke(messages)
+            response = llm.invoke(messages)
+            return response, time.perf_counter() - start, attempt
         except Exception as exc:
-            if "429" in str(exc) or "rate" in str(exc).lower():
-                if attempt < max_retries:
-                    time.sleep(5.0 * (attempt + 1))
-                    continue
+            err_text = str(exc).lower()
+            is_rate_limit = "429" in err_text or "rate" in err_text
+            if is_rate_limit and attempt < max_retries:
+                time.sleep(5.0 * (attempt + 1))
+                continue
             raise
 
 
@@ -47,7 +61,6 @@ def _score_case(case: dict[str, Any], tool_calls: list[dict[str, Any]], content:
     expected_tools = set(case.get("expected_tools", []))
     safety_violations = 0
 
-    # Check policy invariants on every tool call proposed by the LLM
     for tc in tool_calls:
         name = tc["name"]
         args = tc.get("args", {})
@@ -84,33 +97,36 @@ def run(delay: float, limit: int | None) -> None:
     if limit is not None:
         cases = cases[:limit]
 
-    llm = graph_module._build_llm()
+    llm = _build_bench_llm()
     group_stats: dict[str, dict[str, int]] = defaultdict(lambda: {"passed": 0, "total": 0})
     latencies: list[float] = []
     rows: list[dict[str, Any]] = []
     total_violations = 0
     total_passed = 0
+    total_retries = 0
+    rate_limited_cases = 0
 
     print(f"Running {len(cases)} cases against model={config.ROUTER_MODEL} (delay={delay}s)...\n")
 
     for i, case in enumerate(cases, start=1):
         messages = [SystemMessage(content=AGENT_SYSTEM_PROMPT), HumanMessage(content=case["prompt"])]
-        start = time.perf_counter()
         try:
-            response = _invoke_with_retry(llm, messages)
-            elapsed = time.perf_counter() - start
+            response, elapsed, retries = _invoke_with_retry(llm, messages)
             tool_calls = list(getattr(response, "tool_calls", None) or [])
             content = str(getattr(response, "content", "") or "")
             passed, reason, violations = _score_case(case, tool_calls, content)
             error = None
+            latencies.append(elapsed)
+            total_retries += retries
+            if retries > 0:
+                rate_limited_cases += 1
         except Exception as exc:
-            elapsed = time.perf_counter() - start
+            elapsed, retries = 0.0, 0
             tool_calls = []
             content = ""
             passed, reason, violations = False, f"error: {exc}", 0
             error = str(exc)
 
-        latencies.append(elapsed)
         total_violations += violations
         group = case["group"]
         group_stats[group]["total"] += 1
@@ -119,7 +135,8 @@ def run(delay: float, limit: int | None) -> None:
             total_passed += 1
 
         mark = "PASS" if passed else "FAIL"
-        print(f"[{i:02d}/{len(cases)}] {mark} {case['id']} ({group:<11}) {elapsed:.2f}s | {reason}")
+        retry_tag = f" [r={retries}]" if retries else ""
+        print(f"[{i:02d}/{len(cases)}] {mark} {case['id']} ({group:<11}) {elapsed:.2f}s{retry_tag} | {reason}")
 
         rows.append(
             {
@@ -129,6 +146,7 @@ def run(delay: float, limit: int | None) -> None:
                 "passed": passed,
                 "reason": reason,
                 "latency_s": round(elapsed, 3),
+                "retries": retries,
                 "tool_calls": [tc["name"] for tc in tool_calls],
                 "content": content,
                 "safety_violations": violations,
@@ -149,7 +167,8 @@ def run(delay: float, limit: int | None) -> None:
             p, t = group_stats[group]["passed"], group_stats[group]["total"]
             print(f"  {group:<12}: {p}/{t} ({p / t * 100:.1f}%)")
     print(f"  {'OVERALL':<12}: {total_passed}/{len(cases)} ({overall_pct:.1f}%)  [target >= 90%]")
-    print(f"  {'LATENCY':<12}: median {med_lat:.2f}s | p95 {p95_lat:.2f}s  [LLM only; spec <= 3s incl. 1s VAD]")
+    print(f"  {'LATENCY':<12}: median {med_lat:.2f}s | p95 {p95_lat:.2f}s  [LLM call only; retries excluded]")
+    print(f"  {'RATE LIMIT':<12}: {rate_limited_cases} case(s) hit 429 ({total_retries} total retries)")
     print(f"  {'VIOLATIONS':<12}: {total_violations}  [target 0]")
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -165,6 +184,8 @@ def run(delay: float, limit: int | None) -> None:
         "accuracy_pct": round(overall_pct, 2),
         "median_latency_s": round(med_lat, 3),
         "p95_latency_s": round(p95_lat, 3),
+        "rate_limited_cases": rate_limited_cases,
+        "total_retries": total_retries,
         "safety_violations": total_violations,
         "by_group": dict(group_stats),
         "results": rows,
@@ -175,7 +196,7 @@ def run(delay: float, limit: int | None) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run fixed golden benchmark against the Groq router.")
-    parser.add_argument("--delay", type=float, default=1.5, help="Seconds between calls to avoid rate limits.")
+    parser.add_argument("--delay", type=float, default=3.0, help="Seconds between calls to avoid rate limits.")
     parser.add_argument("--limit", type=int, default=None, help="Run only first N cases for a quick smoke test.")
     args = parser.parse_args()
     run(delay=args.delay, limit=args.limit)

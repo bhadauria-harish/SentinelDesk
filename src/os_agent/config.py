@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -16,6 +17,7 @@ TTS_VOICE = "en-US-JennyNeural"
 PRIMARY_LISTEN_TIMEOUT = 10.0  # seconds
 FINAL_LISTEN_TIMEOUT = 5.0     # seconds
 FOLLOWUP_WINDOW = 6.0          # seconds
+CONFIRM_TIMEOUT = 20.0         # seconds to confirm/cancel protected actions
 DUCK_VOLUME_LEVEL = 0.15       # 15% background volume on wake
 MAX_RECORDING_SECONDS = 30.0   # Hard cap to prevent runaway recordings
 
@@ -23,18 +25,14 @@ MAX_RECORDING_SECONDS = 30.0   # Hard cap to prevent runaway recordings
 AUDIO_ASSETS_DIR = BASE_DIR / "assets" / "audio"
 CREDENTIALS_DIR = BASE_DIR / "credentials"
 LOGS_DIR = BASE_DIR / "logs"
+DATA_DIR = BASE_DIR / "data"
 YES_SIR_WAV = AUDIO_ASSETS_DIR / "yes_sir.wav"
 ANY_WORK_WAV = AUDIO_ASSETS_DIR / "any_work.wav"
 
 GMAIL_CREDENTIALS_PATH = CREDENTIALS_DIR / "credentials.json"
 GMAIL_TOKEN_PATH = CREDENTIALS_DIR / "token.json"
 VISION_GAPS_LOG = LOGS_DIR / "vision_gaps.jsonl"
-
-DATA_DIR = BASE_DIR / "data"
 HISTORY_DB_PATH = DATA_DIR / "history.db"
-
-LOGS_DIR = BASE_DIR / "logs"
-VISION_GAPS_LOG = LOGS_DIR / "vision_gaps.jsonl"
 
 # Approved folders for Phase 4 local file tools
 APPROVED_FOLDERS = [

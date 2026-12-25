@@ -1,4 +1,6 @@
 import os
+from typing import Self
+
 import comtypes
 from pycaw.pycaw import AudioUtilities
 
@@ -22,14 +24,17 @@ class AudioDucker:
                 if session.Process is None or session.Process.pid == self._own_pid:
                     continue
                 pid = session.Process.pid
-                volume = session.SimpleAudioVolume
-                current_vol = volume.GetMasterVolume()
-                target_vol = min(current_vol, self.duck_level)
+                try:
+                    volume = session.SimpleAudioVolume
+                    current_vol = volume.GetMasterVolume()
+                    target_vol = min(current_vol, self.duck_level)
 
-                if pid not in self._saved_volumes:
-                    self._saved_volumes[pid] = (current_vol, target_vol)
+                    if pid not in self._saved_volumes:
+                        self._saved_volumes[pid] = (current_vol, target_vol)
 
-                volume.SetMasterVolume(target_vol, None)
+                    volume.SetMasterVolume(target_vol, None)
+                except (comtypes.COMError, OSError):
+                    continue
         finally:
             comtypes.CoUninitialize()
 
@@ -45,15 +50,18 @@ class AudioDucker:
                 pid = session.Process.pid
                 if pid in self._saved_volumes:
                     original_vol, applied_vol = self._saved_volumes[pid]
-                    current_vol = session.SimpleAudioVolume.GetMasterVolume()
-                    # Only restore if the user hasn't manually changed the volume
-                    if abs(current_vol - applied_vol) <= 0.02:
-                        session.SimpleAudioVolume.SetMasterVolume(original_vol, None)
+                    try:
+                        current_vol = session.SimpleAudioVolume.GetMasterVolume()
+                        # Only restore if the user hasn't manually changed the volume
+                        if abs(current_vol - applied_vol) <= 0.02:
+                            session.SimpleAudioVolume.SetMasterVolume(original_vol, None)
+                    except (comtypes.COMError, OSError):
+                        continue
             self._saved_volumes.clear()
         finally:
             comtypes.CoUninitialize()
 
-    def __enter__(self) -> "AudioDucker":
+    def __enter__(self) -> Self:
         self.duck()
         return self
 

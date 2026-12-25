@@ -1,5 +1,7 @@
 import json
+
 import pytest
+
 from os_agent.history.db import ActionHistoryDB, ExecutionStatus
 
 
@@ -51,3 +53,20 @@ def test_crash_recovery(tmp_path):
 
     assert db.get_execution(running_id)["status"] == ExecutionStatus.UNKNOWN.value
     assert db.get_execution(pending_id)["status"] == ExecutionStatus.CANCELLED.value
+
+
+def test_redact_nested_sensitive_args(tmp_path):
+    db = ActionHistoryDB(db_path=tmp_path / "test_nested.db")
+    exec_id = db.create_execution(
+        tool_name="send_email",
+        args={
+            "recipient": "a@example.com",
+            "meta": {"token": "nested-secret", "headers": [{"authorization": "Bearer x"}]},
+        },
+        permission_level="DUAL_APPROVAL",
+    )
+
+    stored = json.loads(db.get_execution(exec_id)["redacted_args"])
+    assert stored["meta"]["token"] == "[REDACTED]"
+    assert stored["meta"]["headers"][0]["authorization"] == "[REDACTED]"
+    assert stored["recipient"] == "a@example.com"

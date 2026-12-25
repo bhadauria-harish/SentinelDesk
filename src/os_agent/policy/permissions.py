@@ -61,17 +61,18 @@ def evaluate_policy(tool_name: str, args: dict[str, Any] | None = None) -> Polic
             reason=f"Tool '{tool_name}' is not declared or is explicitly blocked.",
         )
 
-    # Argument-level escalation: block unsafe URL schemes (e.g., file://, javascript:)
+    # Argument-level escalation: block unsafe URL schemes (e.g., file://, javascript:) or empty hosts
     if tool_name == "open_url":
         url = str(args.get("url", "")).strip()
-        scheme = urlparse(url).scheme.lower()
-        if scheme not in SAFE_URL_SCHEMES:
+        parsed = urlparse(url)
+        scheme = parsed.scheme.lower()
+        if scheme not in SAFE_URL_SCHEMES or not parsed.netloc:
             return PolicyDecision(
                 tool_name=tool_name,
                 level=PermissionLevel.BLOCKED,
                 allowed=False,
                 requires_confirmation=False,
-                reason=f"Blocked unsafe URL scheme: '{scheme or 'missing'}'.",
+                reason=f"Blocked unsafe or invalid URL: '{url or 'missing'}'.",
             )
 
     requires_confirm = base_level in {PermissionLevel.APPROVAL, PermissionLevel.DUAL_APPROVAL}

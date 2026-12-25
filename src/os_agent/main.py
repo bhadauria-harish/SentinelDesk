@@ -33,6 +33,9 @@ def main() -> None:
 
         return str(result["messages"][-1].content)
 
+    def is_awaiting_confirmation() -> bool:
+        return bool(graph.get_state(thread_config).next)
+
     def clear_pending_interrupt() -> None:
         state = graph.get_state(thread_config)
         if state.next:
@@ -41,6 +44,7 @@ def main() -> None:
     vm = VoiceStateMachine(
         on_command=handle_voice_command,
         on_session_end=clear_pending_interrupt,
+        is_awaiting_confirmation=is_awaiting_confirmation,
     )
     vm.run_forever()
 

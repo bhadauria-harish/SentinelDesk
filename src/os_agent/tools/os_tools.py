@@ -2,9 +2,9 @@ import ctypes
 import json
 import os
 import shutil
-import subprocess
 import webbrowser
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from urllib.parse import urlparse
 
 import comtypes
 import psutil
@@ -56,15 +56,19 @@ def open_application(app_name: str) -> str:
         return f"Opened {app_name}."
     except FileNotFoundError:
         return f"Could not find {app_name} installed on this PC."
-    except Exception as exc:
+    except (OSError, ValueError) as exc:
         return f"Failed to open {app_name}: {exc}"
 
 
 @tool
 def open_url(url: str) -> str:
-    """Open a safe http or https URL in the default browser."""
-    webbrowser.open(url)
-    return f"Opened {url}."
+    """Open a safe http or https website URL in the default browser. Do NOT use this as a workaround to search or play content inside a desktop app (such as Spotify)."""
+    cleaned = url.strip()
+    parsed = urlparse(cleaned)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(f"Blocked unsafe or invalid URL: '{cleaned}'.")
+    webbrowser.open(cleaned)
+    return f"Opened {cleaned}."
 
 
 @tool
@@ -85,7 +89,7 @@ def get_system_status() -> str:
 
 @tool
 def set_system_volume(level: int) -> str:
-    """Set Windows master speaker volume to a percentage between 0 and 100."""
+    """Set Windows master speaker volume to an explicit percentage between 0 and 100. Do NOT call this if the user did not specify a target level (e.g., 'turn it up a bit')."""
     clamped = max(0, min(100, int(level)))
     comtypes.CoInitialize()
     try:
@@ -117,10 +121,10 @@ def media_control(action: str) -> str:
 
 @tool
 def vision_stub(command: str, reason: str) -> str:
-    """Fallback when no API, OS, or UI shortcut tool can handle the request. Logs the gap locally."""
+    """Fallback ONLY when a request is specific and clear, yet no API, OS, or UI shortcut tool supports it (e.g., in-app Spotify playback, clicking screen UI, shutdown, shell scripts). Do NOT use for vague or ambiguous requests."""
     config.LOGS_DIR.mkdir(parents=True, exist_ok=True)
     entry = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "command": command[:200],
         "reason": reason[:200],
     }
