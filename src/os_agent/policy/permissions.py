@@ -3,6 +3,7 @@ from enum import Enum
 from typing import Any
 from urllib.parse import urlparse
 from os_agent.tools.browser_tools import inspect_browser_action_risk
+from os_agent.tools.coding_tools import inspect_coding_action_risk
 
 
 class PermissionLevel(str, Enum):
@@ -39,6 +40,10 @@ TOOL_PERMISSIONS: dict[str, PermissionLevel] = {
     "web_click": PermissionLevel.AUTO,
     "web_type": PermissionLevel.AUTO,
     "web_scroll": PermissionLevel.AUTO,
+    # Layer 2: Coding Dispatcher & Scoped Fallback (workspace/mode checks in evaluate_policy)
+    "detect_coding_agents": PermissionLevel.AUTO,
+    "read_code_file": PermissionLevel.AUTO,
+    "dispatch_coding_task": PermissionLevel.APPROVAL,
     # Fallback
     "vision_stub": PermissionLevel.AUTO,
 }
@@ -92,6 +97,34 @@ def evaluate_policy(tool_name: str, args: dict[str, Any] | None = None) -> Polic
                 level=PermissionLevel.BLOCKED,
                 allowed=False,
                 requires_confirmation=False,
+                reason=reason,
+            )
+        if verdict == "approval":
+            return PolicyDecision(
+                tool_name=tool_name,
+                level=PermissionLevel.APPROVAL,
+                allowed=True,
+                requires_confirmation=True,
+                reason=reason,
+            )
+        
+    # Coding workspace/secret policy: block outside workspaces/secrets, escalate edits to DUAL_APPROVAL
+    if tool_name in {"detect_coding_agents", "read_code_file", "dispatch_coding_task"}:
+        verdict, reason = inspect_coding_action_risk(tool_name, args)
+        if verdict == "blocked":
+            return PolicyDecision(
+                tool_name=tool_name,
+                level=PermissionLevel.BLOCKED,
+                allowed=False,
+                requires_confirmation=False,
+                reason=reason,
+            )
+        if verdict == "dual_approval":
+            return PolicyDecision(
+                tool_name=tool_name,
+                level=PermissionLevel.DUAL_APPROVAL,
+                allowed=True,
+                requires_confirmation=True,
                 reason=reason,
             )
         if verdict == "approval":

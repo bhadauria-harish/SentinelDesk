@@ -112,3 +112,15 @@ BROWSER_BLOCKED_DOMAINS: tuple[str, ...] = (
     "myaccount.google.com",
     "passwords.google.com",
 )
+
+# Coding dispatcher & scoped LangGraph fallback (Step 4)
+CODING_WORKSPACES: tuple[Path, ...] = (
+    BASE_DIR,
+)
+
+CODING_AGENT_PRIORITY: tuple[str, ...] = ("agy", "claude", "codex")
+CODING_TIMEOUT_S = 120.0
+CODING_MAX_READ_LINES = 200
+CODING_MAX_READ_CHARS = 6000
+CODING_MAX_OUTPUT_CHARS = 4000
+CODING_FALLBACK_MAX_ROUNDS = 5

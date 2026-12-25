@@ -1,7 +1,7 @@
 import pytest
 
 from os_agent import config
-from os_agent.tools import browser_tools, gmail_tools
+from os_agent.tools import browser_tools, coding_fallback, coding_tools, gmail_tools
 
 
 @pytest.fixture(autouse=True)
@@ -16,9 +16,21 @@ def _block_live_external_services(monkeypatch):
             "Live Playwright browser is blocked in pytest. Mock browser_tools._get_browser_session or TOOL_MAP['web_*']."
         )
 
+    def _blocked_coding_cli(*_args, **_kwargs):
+        raise RuntimeError(
+            "Live coding CLI execution is blocked in pytest. Mock coding_tools._run_external_agent_process."
+        )
+
+    def _blocked_coding_llm(*_args, **_kwargs):
+        raise RuntimeError(
+            "Live coding fallback LLM is blocked in pytest. Mock coding_fallback._build_coding_llm."
+        )
+
     monkeypatch.setattr(gmail_tools, "_get_gmail_service", _blocked_gmail)
     monkeypatch.setattr(config, "GMAIL_DRY_RUN", False, raising=False)
     monkeypatch.setattr(browser_tools, "_get_browser_session", _blocked_browser)
+    monkeypatch.setattr(coding_tools, "_run_external_agent_process", _blocked_coding_cli)
+    monkeypatch.setattr(coding_fallback, "_build_coding_llm", _blocked_coding_llm)
     browser_tools.reset_snapshot_state()
     yield
     browser_tools.reset_snapshot_state()

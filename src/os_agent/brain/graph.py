@@ -21,6 +21,7 @@ from os_agent.tools.gmail_tools import GMAIL_TOOLS
 from os_agent.tools.os_tools import OS_TOOLS
 from os_agent.tools.winget_tools import WINGET_TOOLS
 from os_agent.tools.browser_tools import BROWSER_TOOLS, describe_browser_target
+from os_agent.tools.coding_tools import CODING_TOOLS, describe_coding_target
 
 
 @tool
@@ -37,6 +38,7 @@ TOOLS = [
     *WINGET_TOOLS,
     *GMAIL_TOOLS,
     *BROWSER_TOOLS,
+    *CODING_TOOLS,
 ]
 TOOL_MAP = {t.name: t for t in TOOLS}
 APPROVE_WORDS = {"yes", "y", "confirm", "do it", "go ahead", "approve"}
@@ -76,8 +78,9 @@ def _sanitize_step_result(text: str, max_chars: int = MAX_STEP_RESULT_CHARS) -> 
     cleaned = str(text or "").strip()
     if len(cleaned) > max_chars:
         cleaned = cleaned[:max_chars].rstrip() + " [...truncated]"
-    if "<untrusted_email_content>" in cleaned and "</untrusted_email_content>" not in cleaned:
-        cleaned += "\n</untrusted_email_content>"
+    for tag in ("untrusted_email_content", "untrusted_web_content", "untrusted_code_content"):
+        if f"<{tag}>" in cleaned and f"</{tag}>" not in cleaned:
+            cleaned += f"\n</{tag}>"
     return cleaned
 
 
@@ -178,6 +181,9 @@ def _format_confirmation_question(name: str, args: dict[str, Any]) -> str:
     browser_prompt = describe_browser_target(name, args)
     if browser_prompt:
         return browser_prompt
+    coding_prompt = describe_coding_target(name, args)
+    if coding_prompt:
+        return coding_prompt
     if name == "send_email":
         recipient = str(args.get("recipient", "")).strip()
         subject = str(args.get("subject", "")).strip()
