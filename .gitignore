@@ -1,4 +1,4 @@
-# Python & uv
+# Python & uv & virtual environments
 __pycache__/
 *.py[cod]
 .venv/
@@ -7,9 +7,14 @@ __pycache__/
 dist/
 build/
 *.egg-info/
-data/
+.mypy_cache/
 
-# Secrets & Runtime Data
+# Secrets & OAuth tokens
 .env
+.env.*
+!.env.example
 credentials/
+
+# Local runtime state (SQLite ledger, Chrome cookies, logs)
+data/
 logs/
