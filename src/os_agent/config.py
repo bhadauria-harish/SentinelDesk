@@ -22,19 +22,27 @@ DUCK_VOLUME_LEVEL = 0.15       # 15% background volume on wake
 MAX_RECORDING_SECONDS = 30.0   # Hard cap to prevent runaway recordings
 
 # Paths
+# Directories
 AUDIO_ASSETS_DIR = BASE_DIR / "assets" / "audio"
 CREDENTIALS_DIR = BASE_DIR / "credentials"
 LOGS_DIR = BASE_DIR / "logs"
 DATA_DIR = BASE_DIR / "data"
+
+# Audio assets
 YES_SIR_WAV = AUDIO_ASSETS_DIR / "yes_sir.wav"
 ANY_WORK_WAV = AUDIO_ASSETS_DIR / "any_work.wav"
 
-GMAIL_CREDENTIALS_PATH = CREDENTIALS_DIR / "credentials.json"
-GMAIL_TOKEN_PATH = CREDENTIALS_DIR / "token.json"
+# Logs & storage
 VISION_GAPS_LOG = LOGS_DIR / "vision_gaps.jsonl"
+LATENCY_LOG = LOGS_DIR / "turn_latency.jsonl"
 HISTORY_DB_PATH = DATA_DIR / "history.db"
 
-LATENCY_LOG = LOGS_DIR / "turn_latency.jsonl"
+# Gmail API
+GMAIL_CREDENTIALS_FILE = CREDENTIALS_DIR / "gmail_credentials.json"
+GMAIL_TOKEN_FILE = CREDENTIALS_DIR / "gmail_token.json"
+GMAIL_TIMEOUT_S = 15.0
+GMAIL_MAX_UNREAD = 5
+GMAIL_MAX_BODY_CHARS = 2000
 
 # Router retry / timeout guardrails (single retry layer in graph.py)
 ROUTER_TIMEOUT_S = 15.0

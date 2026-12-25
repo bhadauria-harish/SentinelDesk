@@ -18,6 +18,7 @@ from os_agent.policy.permissions import evaluate_policy
 from os_agent.tools.file_tools import FILE_TOOLS
 from os_agent.tools.os_tools import OS_TOOLS
 from os_agent.tools.winget_tools import WINGET_TOOLS
+from os_agent.tools.gmail_tools import GMAIL_TOOLS
 
 
 # --- Gmail Mock Tools (replaced when integrating gmail_credentials.json) ---
@@ -37,8 +38,7 @@ TOOLS = [
     *OS_TOOLS,
     *FILE_TOOLS,
     *WINGET_TOOLS,
-    check_unread_emails,
-    send_email,
+    *GMAIL_TOOLS,
 ]
 TOOL_MAP = {t.name: t for t in TOOLS}
 APPROVE_WORDS = {"yes", "y", "confirm", "do it", "go ahead", "approve"}
