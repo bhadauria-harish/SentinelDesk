@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 
 from sentineldesk import config
-from sentineldesk.brain.graph import build_graph
+from sentineldesk.brain.graph import build_graph, create_sqlite_checkpointer
 from sentineldesk.brain.providers import (
     normalize_message_text,
     resolve_llm_model,
@@ -46,7 +46,8 @@ def main() -> None:
 
     llm_provider = resolve_llm_provider()
     llm_model = resolve_llm_model(llm_provider, role="router")
-    graph = build_graph(history_db=db)
+    checkpointer, checkpoint_conn = create_sqlite_checkpointer(config.CHECKPOINTS_DB)
+    graph = build_graph(history_db=db, checkpointer=checkpointer)
     thread_config = {"configurable": {"thread_id": "voice-session-main"}}
     last_turn_meta: dict[str, Any] = {}
 
@@ -143,6 +144,7 @@ def main() -> None:
         stop_hotkey.stop()
         unregister_stop_callback(sd.stop)
         close_browser_session()
+        checkpoint_conn.close()
 
 
 if __name__ == "__main__":

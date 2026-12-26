@@ -402,7 +402,7 @@ def detect_coding_agents() -> str:
 
 @tool
 def read_code_file(file_path: str, start_line: int = 1, end_line: int = 120) -> str:
-    """Read a bounded slice of a code file inside an approved coding workspace (numbered lines)."""
+    """Return a numbered line slice (e.g., lines 1 to 50; max 200 lines) from a file inside an approved coding workspace."""
     ok, resolved, reason = _resolve_code_file(file_path)
     if not ok or resolved is None:
         return f"Access denied: {reason}"
@@ -434,7 +434,7 @@ def dispatch_coding_task(
     target_file: str = "",
     preferred_agent: str = "auto",
 ) -> str:
-    """Delegate a coding task to an installed coding agent (Antigravity 'agy' preferred) or fall back to the scoped LangGraph coding agent. Use mode='plan' for scanning/review/planning and mode='edit' only when the user explicitly requests code edits."""
+    """Run a coding agent (Antigravity 'agy' preferred, or scoped LangGraph fallback) to analyze, review, audit, debug, suggest improvements, plan, refactor, or edit code inside an approved workspace. The agent reads and finds workspace files itself (target_file is optional). Use mode='plan' for read-only analysis, reviews, or plan-mode tasks, and mode='edit' only when asked to modify code."""
     clean_mode = str(mode or "plan").strip().lower()
     if clean_mode not in _VALID_MODES:
         return f"Invalid mode '{mode}'. Use 'plan' or 'edit'."

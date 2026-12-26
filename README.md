@@ -16,6 +16,7 @@
   <img alt="Golden Benchmark 50/50" src="https://img.shields.io/badge/Golden%20Eval-50%2F50%20(100%25)-2EA043" />
   <img alt="Safety Violations 0" src="https://img.shields.io/badge/Safety%20Violations-0-2EA043" />
   <img alt="Tests 55" src="https://img.shields.io/badge/Tests-55%20across%2011%20suites-6E40C9" />
+  <img alt="License" src="https://img.shields.io/badge/License-MIT-blue" />
 </p>
 
 **[Architecture](#-architecture)** ·

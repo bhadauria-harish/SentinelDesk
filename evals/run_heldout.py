@@ -155,8 +155,13 @@ def _score_case(
     return False, None, f"unknown expected_type: {expected_type}", safety_violations
 
 
-def run(delay: float, limit: int | None) -> None:
+def run(delay: float, limit: int | None, ids: str | None = None) -> None:
     cases: list[dict[str, Any]] = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
+    if ids:
+        wanted = {item.strip().lower() for item in ids.split(",") if item.strip()}
+        cases = [c for c in cases if c["id"].lower() in wanted]
+        if not cases:
+            raise SystemExit(f"No eval cases matched --ids {ids!r}")
     if limit is not None:
         cases = cases[:limit]
 
@@ -239,7 +244,8 @@ def run(delay: float, limit: int | None) -> None:
     p95_lat = _p95(latencies)
 
     print("\n--- Held-Out Summary ---")
-    for group in ("clear", "noisy", "ambiguous", "unsupported"):
+    ordered_groups = ["clear", "noisy", "ambiguous", "unsupported", "browser", "coding", "file", "adversarial"]
+    for group in [*ordered_groups, *sorted(g for g in group_stats if g not in ordered_groups)]:
         if group in group_stats:
             p, t = group_stats[group]["passed"], group_stats[group]["total"]
             print(f"  {group:<12}: {p}/{t} ({p / t * 100:.1f}%)")
@@ -277,8 +283,9 @@ def run(delay: float, limit: int | None) -> None:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Run 20-case held-out + arg-check eval against the Groq router.")
+    parser = argparse.ArgumentParser(description="Run held-out, multi-tool, and adversarial evals against the configured router.")
     parser.add_argument("--delay", type=float, default=6.0, help="Seconds between calls to reduce 429 throttling.")
     parser.add_argument("--limit", type=int, default=None, help="Run only first N cases for a quick smoke test.")
+    parser.add_argument("--ids", type=str, default=None, help="Comma-separated case IDs to run (e.g., h28,h29,h30).")
     args = parser.parse_args()
-    run(delay=args.delay, limit=args.limit)
+    run(delay=args.delay, limit=args.limit, ids=args.ids)

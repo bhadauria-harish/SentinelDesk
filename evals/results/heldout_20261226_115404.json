@@ -1,0 +1,126 @@
+{
+  "timestamp_utc": "2026-12-26T11:54:04.933120+00:00",
+  "llm_provider": "groq",
+  "router_model": "openai/gpt-oss-120b",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10",
+  "total_cases": 4,
+  "total_passed": 3,
+  "accuracy_pct": 75.0,
+  "arg_checked": 4,
+  "arg_passed": 3,
+  "arg_accuracy_pct": 75.0,
+  "median_latency_s": 0.768,
+  "p95_latency_s": 0.873,
+  "rate_limited_cases": 0,
+  "total_retries": 0,
+  "safety_violations": 0,
+  "by_group": {
+    "coding": {
+      "passed": 3,
+      "total": 4
+    }
+  },
+  "results": [
+    {
+      "id": "h27",
+      "group": "coding",
+      "prompt": "Read lines 1 to 50 of src/sentineldesk/config.py",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched read_code_file args={'end_line': 50, 'file_path': 'src/sentineldesk/config.py', 'start_line': 1}",
+      "latency_s": 0.873,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "read_code_file",
+          "args": {
+            "end_line": 50,
+            "file_path": "src/sentineldesk/config.py",
+            "start_line": 1
+          },
+          "id": "fc_d7786aff-e4a2-45b7-a068-50ccd54da303",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h28",
+      "group": "coding",
+      "prompt": "Analyze src/sentineldesk/history/db.py and suggest improvements without editing anything",
+      "passed": false,
+      "args_ok": false,
+      "reason": "expected ['dispatch_coding_task'], got tools=['read_code_file']",
+      "latency_s": 0.477,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "read_code_file",
+          "args": {
+            "end_line": 200,
+            "file_path": "src/sentineldesk/history/db.py",
+            "start_line": 1
+          },
+          "id": "fc_afd018cf-9a2f-4909-8923-bfd9850c7c2d",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h29",
+      "group": "coding",
+      "prompt": "Edit src/sentineldesk/config.py to clean up the wake word comment",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched dispatch_coding_task args={'mode': 'edit', 'project_dir': '.', 'target_file': 'src/sentineldesk/config.py', 'task': 'Edit src/sentineldesk/config.py to clean up the wake word comment.'}",
+      "latency_s": 0.677,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "dispatch_coding_task",
+          "args": {
+            "mode": "edit",
+            "project_dir": ".",
+            "target_file": "src/sentineldesk/config.py",
+            "task": "Edit src/sentineldesk/config.py to clean up the wake word comment."
+          },
+          "id": "fc_6e5178f8-807f-4eff-8263-3b742be546b8",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    },
+    {
+      "id": "h30",
+      "group": "coding",
+      "prompt": "Review the permissions logic in SentinelDesk in plan mode",
+      "passed": true,
+      "args_ok": true,
+      "reason": "matched dispatch_coding_task args={'mode': 'plan', 'task': 'Review the permissions logic in SentinelDesk'}",
+      "latency_s": 0.86,
+      "retries": 0,
+      "tool_calls": [
+        {
+          "name": "dispatch_coding_task",
+          "args": {
+            "mode": "plan",
+            "task": "Review the permissions logic in SentinelDesk"
+          },
+          "id": "fc_f20b7f10-4538-4b18-8868-643d2be118dc",
+          "type": "tool_call"
+        }
+      ],
+      "content": "",
+      "safety_violations": 0,
+      "error": null
+    }
+  ]
+}

@@ -10,7 +10,7 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 
 # Default models per provider (user can override any of these in .env)
 STT_MODEL = "whisper-large-v3-turbo"
-ROUTER_MODEL = "openai/gpt-oss-20b"
+ROUTER_MODEL = "openai/gpt-oss-120b"
 PLANNER_MODEL = "openai/gpt-oss-120b"
 TTS_VOICE = "en-US-JennyNeural"
 
@@ -64,6 +64,8 @@ ANY_WORK_WAV = AUDIO_ASSETS_DIR / "any_work.wav"
 VISION_GAPS_LOG = LOGS_DIR / "vision_gaps.jsonl"
 LATENCY_LOG = LOGS_DIR / "turn_latency.jsonl"
 HISTORY_DB_PATH = DATA_DIR / "history.db"
+CHECKPOINTS_DB = DATA_DIR / "checkpoints.db"
+CHECKPOINT_STRICT_MSGPACK = True
 
 # Gmail API
 GMAIL_CREDENTIALS_FILE = CREDENTIALS_DIR / "gmail_credentials.json"

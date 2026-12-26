@@ -1,12 +1,17 @@
+import os
 import re
+import sqlite3
 import subprocess
 import time
 import uuid
+from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
@@ -292,7 +297,46 @@ def _build_llm():
     )
 
 
-def build_graph(history_db: ActionHistoryDB | None = None):
+# Explicit safe allowlist of msgpack types stored in AgentState checkpoints.
+_CHECKPOINT_ALLOWED_MSGPACK_MODULES: tuple[tuple[str, str], ...] = (
+    ("langchain_core.messages.base", "BaseMessage"),
+    ("langchain_core.messages.human", "HumanMessage"),
+    ("langchain_core.messages.ai", "AIMessage"),
+    ("langchain_core.messages.system", "SystemMessage"),
+    ("langchain_core.messages.tool", "ToolMessage"),
+    ("langgraph.types", "Interrupt"),
+    ("langgraph.types", "Command"),
+    ("langgraph.types", "Send"),
+    ("langgraph.types", "Overwrite"),
+)
+
+
+def create_sqlite_checkpointer(
+    db_path: Path | None = None,
+) -> tuple[SqliteSaver, sqlite3.Connection]:
+    """Creates a hardened WAL-mode SQLite checkpointer for persistent LangGraph state."""
+    path = Path(db_path) if db_path is not None else config.CHECKPOINTS_DB
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    if config.CHECKPOINT_STRICT_MSGPACK:
+        os.environ.setdefault("LANGGRAPH_STRICT_MSGPACK", "true")
+        serde = JsonPlusSerializer(
+            pickle_fallback=False,
+            allowed_msgpack_modules=_CHECKPOINT_ALLOWED_MSGPACK_MODULES,
+        )
+    else:
+        serde = JsonPlusSerializer(pickle_fallback=False, allowed_msgpack_modules=True)
+
+    conn = sqlite3.connect(str(path), check_same_thread=False)
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA foreign_keys=ON;")
+
+    checkpointer = SqliteSaver(conn, serde=serde)
+    checkpointer.setup()
+    return checkpointer, conn
+
+
+def build_graph(history_db: ActionHistoryDB | None = None, checkpointer: Any | None = None):
     db = history_db or ActionHistoryDB()
     llm = _build_llm()
 
@@ -825,4 +869,4 @@ def build_graph(history_db: ActionHistoryDB | None = None):
     builder.add_conditional_edges("agent", should_continue, {"tools": "tools", END: END})
     builder.add_conditional_edges("tools", after_tools, {"agent": "agent", END: END})
 
-    return builder.compile(checkpointer=MemorySaver())
+    return builder.compile(checkpointer=checkpointer if checkpointer is not None else MemorySaver())

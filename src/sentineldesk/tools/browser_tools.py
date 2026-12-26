@@ -578,7 +578,7 @@ atexit.register(close_browser_session)
 
 @tool
 def web_navigate(url: str) -> str:
-    """Open an http/https URL in the persistent interactive browser tab and return a numbered snapshot of visible interactive elements."""
+    """Open an http/https URL in the persistent interactive browser tab and return its numbered snapshot in one single step (no create_plan needed)."""
     ok, result = _validate_http_url(url)
     if not ok:
         return result
