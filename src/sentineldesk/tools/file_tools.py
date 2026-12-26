@@ -4,9 +4,14 @@ from pathlib import Path
 from langchain_core.tools import tool
 
 from sentineldesk import config
+from sentineldesk.tools.fuzzy import resolve_folder_name
 
 _ALLOWED_CREATE_EXTENSIONS = {".txt", ".md", ".json", ".csv", ".yaml", ".yml", ".py", ".log"}
 _MAX_CREATE_FILE_CHARS = 50_000
+
+
+def _is_path_like(raw: str) -> bool:
+    return any(tok in raw for tok in ("/", "\\", ":", ".."))
 
 
 def _resolve_approved_path(folder: str) -> Path:
@@ -16,6 +21,15 @@ def _resolve_approved_path(folder: str) -> Path:
 
     if raw.lower() in shortcut_map:
         candidate = shortcut_map[raw.lower()].resolve()
+    elif raw and not _is_path_like(raw):
+        match = resolve_folder_name(raw, config.APPROVED_FOLDERS)
+        if match.match_type == "ambiguous":
+            options = " or ".join(c.title() for c in match.candidates[:3])
+            raise PermissionError(f"Ambiguous folder '{folder}'. Did you mean {options}?")
+        if match.resolved is not None and match.resolved in shortcut_map:
+            candidate = shortcut_map[match.resolved].resolve()
+        else:
+            candidate = Path(raw).expanduser().resolve()
     else:
         candidate = Path(raw).expanduser().resolve()
 

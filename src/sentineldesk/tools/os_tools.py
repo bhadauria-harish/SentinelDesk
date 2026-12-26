@@ -12,6 +12,7 @@ from langchain_core.tools import tool
 from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
 
 from sentineldesk import config
+from sentineldesk.tools.fuzzy import resolve_app_name
 
 # Curated Windows app registry (name -> executable or URI)
 # Curated Windows app registry (name -> executable or URI)
@@ -48,19 +49,27 @@ MEDIA_VK_CODES: dict[str, int] = {
 @tool
 def open_application(app_name: str) -> str:
     """Open a supported Windows application (e.g., Calculator, Notepad, VS Code, Chrome, Spotify, WhatsApp, Explorer, Settings)."""
-    key = app_name.strip().lower()
-    target = APP_REGISTRY.get(key)
-    if not target:
+    match = resolve_app_name(app_name, APP_REGISTRY)
+    if match.match_type == "ambiguous":
+        options = " or ".join(c.title() for c in match.candidates[:3])
+        return f"Did you mean {options}? Please clarify which app to open."
+    if match.resolved is None:
         return f"I don't have '{app_name}' configured yet."
+
+    canonical = match.resolved
+    target = APP_REGISTRY[canonical]
+    display_name = canonical.title() if match.match_type in {"alias", "fuzzy"} else app_name
 
     try:
         exe = shutil.which(target) or target
         os.startfile(exe)
+        if match.match_type in {"alias", "fuzzy"}:
+            return f"Opened {display_name} (matched from '{app_name}')."
         return f"Opened {app_name}."
     except FileNotFoundError:
-        return f"Could not find {app_name} installed on this PC."
+        return f"Could not find {display_name} installed on this PC."
     except (OSError, ValueError) as exc:
-        return f"Failed to open {app_name}: {exc}"
+        return f"Failed to open {display_name}: {exc}"
 
 
 @tool

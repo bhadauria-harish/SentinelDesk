@@ -58,6 +58,11 @@ SPEECH_SANITIZER_ENABLED = True
 SPEECH_MAX_SENTENCES = 3
 SPEECH_MAX_CHARS = 420
 
+# Fuzzy app & folder resolution guards (strictly within curated allowlists)
+FUZZY_MATCH_MIN_SCORE = 80.0
+FUZZY_MATCH_MIN_MARGIN = 10.0
+FUZZY_MATCH_MIN_QUERY_LEN = 3
+
 # Paths
 # Directories
 AUDIO_ASSETS_DIR = BASE_DIR / "assets" / "audio"
