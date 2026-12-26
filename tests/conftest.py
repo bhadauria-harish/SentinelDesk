@@ -1,6 +1,7 @@
 import pytest
 
 from sentineldesk import config
+from sentineldesk.mcp.bridge import MCPBridge
 from sentineldesk.safety import emergency_stop
 from sentineldesk.tools import browser_tools, coding_fallback, coding_tools, gmail_tools
 
@@ -27,8 +28,17 @@ def _block_live_external_services(monkeypatch):
             "Live coding fallback LLM is blocked in pytest. Mock coding_fallback._build_coding_llm."
         )
 
+    def _blocked_mcp_connect(self):
+        raise RuntimeError(
+            "Live MCP server connections are blocked in pytest. "
+            "Mock MCPBridge._create_mcp_client or MCPBridge.connect."
+        )
+
     monkeypatch.setattr(gmail_tools, "_get_gmail_service", _blocked_gmail)
     monkeypatch.setattr(config, "GMAIL_DRY_RUN", False, raising=False)
+    monkeypatch.setattr(config, "RECORD_CASSETTES", False, raising=False)
+    monkeypatch.setattr(config, "MCP_ENABLED", False, raising=False)
+    monkeypatch.setattr(MCPBridge, "connect", _blocked_mcp_connect)
     monkeypatch.setattr(browser_tools, "_get_browser_session", _blocked_browser)
     monkeypatch.setattr(coding_tools, "_run_external_agent_process", _blocked_coding_cli)
     monkeypatch.setattr(coding_fallback, "_build_coding_llm", _blocked_coding_llm)

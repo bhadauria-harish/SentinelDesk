@@ -4,6 +4,7 @@ import sqlite3
 import subprocess
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,7 @@ from sentineldesk.history.db import (
     ExecutionStatus,
     redact_args,
 )
-from sentineldesk.policy.permissions import evaluate_policy
+from sentineldesk.policy.permissions import evaluate_policy, is_mcp_tool
 from sentineldesk.safety.emergency_stop import is_stop_requested
 from sentineldesk.tools.browser_tools import BROWSER_TOOLS, describe_browser_target
 from sentineldesk.tools.coding_tools import CODING_TOOLS, describe_coding_target
@@ -89,8 +90,13 @@ def _sanitize_step_result(text: str, max_chars: int = MAX_STEP_RESULT_CHARS) -> 
     cleaned = str(text or "").strip()
     if len(cleaned) > max_chars:
         cleaned = cleaned[:max_chars].rstrip() + " [...truncated]"
-    for tag in ("untrusted_email_content", "untrusted_web_content", "untrusted_code_content"):
-        if f"<{tag}>" in cleaned and f"</{tag}>" not in cleaned:
+    for tag in (
+        "untrusted_email_content",
+        "untrusted_web_content",
+        "untrusted_code_content",
+        "untrusted_mcp_content",
+    ):
+        if f"<{tag}" in cleaned and f"</{tag}>" not in cleaned:
             cleaned += f"\n</{tag}>"
     return cleaned
 
@@ -223,6 +229,20 @@ def _format_confirmation_question(name: str, args: dict[str, Any]) -> str:
         if source and destination:
             return f"Confirm moving {source} to {destination}? Say confirm or cancel."
 
+    if is_mcp_tool(name):
+        server, short_tool = name.split("_", 1) if "_" in name else ("mcp", name)
+        mcp_redacted = REDACTED_KEYS | {"headers", "cookie", "cookies", "credential", "credentials"}
+        safe_mcp_parts = [
+            f"{k}={v}"
+            for k, v in args.items()
+            if str(k).lower() not in mcp_redacted and v is not None and str(v).strip()
+        ]
+        target_suffix = f" ({', '.join(safe_mcp_parts[:2])})" if safe_mcp_parts else ""
+        return (
+            f"Confirm MCP action '{short_tool}' on server '{server}'{target_suffix}? "
+            "Say confirm or cancel."
+        )
+
     safe_parts = [
         f"{k}={v}"
         for k, v in args.items()
@@ -288,10 +308,10 @@ def _invoke_llm_safely(llm, messages) -> AIMessage:
             raise
 
 
-def _build_llm():
+def _build_llm(tools: list[Any] | None = None):
     return build_chat_model(
         role="router",
-        tools=TOOLS,
+        tools=tools if tools is not None else TOOLS,
         timeout_s=config.ROUTER_TIMEOUT_S,
         max_retries=0,  # Keep retry/backoff centralized in _invoke_llm_safely
     )
@@ -336,9 +356,37 @@ def create_sqlite_checkpointer(
     return checkpointer, conn
 
 
-def build_graph(history_db: ActionHistoryDB | None = None, checkpointer: Any | None = None):
+def build_graph(
+    history_db: ActionHistoryDB | None = None,
+    checkpointer: Any | None = None,
+    on_event: Callable[[dict[str, Any]], None] | None = None,
+    extra_tools: list[Any] | None = None,
+):
     db = history_db or ActionHistoryDB()
-    llm = _build_llm()
+    active_tools = list(TOOLS)
+    active_tool_map = dict(TOOL_MAP)
+    builtin_names = set(TOOL_MAP.keys())
+
+    for extra in extra_tools or []:
+        extra_name = str(extra.name)
+        if extra_name in builtin_names or extra_name in active_tool_map:
+            raise ValueError(
+                f"Extra/MCP tool '{extra_name}' conflicts with an existing tool name."
+            )
+        active_tools.append(extra)
+        active_tool_map[extra_name] = extra
+
+    if extra_tools:
+        try:
+            llm = _build_llm(active_tools)
+        except TypeError:
+            llm = _build_llm()
+    else:
+        llm = _build_llm()
+
+    def _emit(event: dict[str, Any]) -> None:
+        if on_event is not None:
+            on_event(event)
 
     def agent_node(state: AgentState) -> dict[str, Any]:
         msgs = state["messages"]
@@ -384,6 +432,17 @@ def build_graph(history_db: ActionHistoryDB | None = None, checkpointer: Any | N
         args = plan_call.get("args") or {}
 
         decision = evaluate_policy("create_plan", args)
+        _emit(
+            {
+                "type": "policy_decision",
+                "tool_call_id": call_id,
+                "tool_name": "create_plan",
+                "level": decision.level.value,
+                "allowed": decision.allowed,
+                "requires_confirmation": decision.requires_confirmation,
+                "reason": decision.reason,
+            }
+        )
         exec_id = db.create_execution(
             tool_name="create_plan",
             args=args,
@@ -563,6 +622,17 @@ def build_graph(history_db: ActionHistoryDB | None = None, checkpointer: Any | N
 
             # 1. Policy check (default-deny + argument escalation)
             decision = evaluate_policy(name, args)
+            _emit(
+                {
+                    "type": "policy_decision",
+                    "tool_call_id": call_id,
+                    "tool_name": name,
+                    "level": decision.level.value,
+                    "allowed": decision.allowed,
+                    "requires_confirmation": decision.requires_confirmation,
+                    "reason": decision.reason,
+                }
+            )
 
             # 2. Write-before-run in SQLite (idempotent on LangGraph resume)
             exec_id = db.create_execution(
@@ -591,7 +661,7 @@ def build_graph(history_db: ActionHistoryDB | None = None, checkpointer: Any | N
                 tool_messages.append(ToolMessage(content=cached_msg, tool_call_id=call_id))
                 continue
 
-            if not decision.allowed or name not in TOOL_MAP:
+            if not decision.allowed or name not in active_tool_map:
                 if existing_status == ExecutionStatus.PENDING:
                     db.transition(
                         exec_id,
@@ -602,6 +672,15 @@ def build_graph(history_db: ActionHistoryDB | None = None, checkpointer: Any | N
                     )
                 saw_failed_or_denied = True
                 msg_text = f"Blocked by policy: {decision.reason}"
+                _emit(
+                    {
+                        "type": "tool_result",
+                        "tool_call_id": call_id,
+                        "tool_name": name,
+                        "status": "BLOCKED",
+                        "output": msg_text,
+                    }
+                )
                 batch_outputs.append(msg_text)
                 tool_messages.append(ToolMessage(content=msg_text, tool_call_id=call_id))
                 continue
@@ -612,12 +691,22 @@ def build_graph(history_db: ActionHistoryDB | None = None, checkpointer: Any | N
             # 4. Confirmation gate (keep interrupt() order deterministic across LangGraph replays)
             approval_result = "auto"
             if decision.requires_confirmation:
+                question = _format_confirmation_question(name, args)
                 user_reply = interrupt(
                     {
                         "execution_id": exec_id,
                         "tool": name,
                         "args": redact_args(args),
-                        "question": _format_confirmation_question(name, args),
+                        "question": question,
+                    }
+                )
+                _emit(
+                    {
+                        "type": "interrupt",
+                        "tool_call_id": call_id,
+                        "tool_name": name,
+                        "question": question,
+                        "resume_input": str(user_reply),
                     }
                 )
                 if existing_status != ExecutionStatus.PENDING:
@@ -642,6 +731,15 @@ def build_graph(history_db: ActionHistoryDB | None = None, checkpointer: Any | N
                     )
                     saw_cancelled = True
                     msg_text = "Action cancelled by user."
+                    _emit(
+                        {
+                            "type": "tool_result",
+                            "tool_call_id": call_id,
+                            "tool_name": name,
+                            "status": ExecutionStatus.CANCELLED.value.upper(),
+                            "output": msg_text,
+                        }
+                    )
                     batch_outputs.append(msg_text)
                     tool_messages.append(ToolMessage(content=msg_text, tool_call_id=call_id))
                     continue
@@ -650,8 +748,17 @@ def build_graph(history_db: ActionHistoryDB | None = None, checkpointer: Any | N
             # 5. Execute & record final status (timeouts transition to UNKNOWN, no blind retry)
             db.transition(exec_id, ExecutionStatus.RUNNING, approval_result=approval_result)
             try:
-                result = TOOL_MAP[name].invoke(args)
+                result = active_tool_map[name].invoke(args)
                 db.transition(exec_id, ExecutionStatus.COMPLETED, details=str(result))
+                _emit(
+                    {
+                        "type": "tool_result",
+                        "tool_call_id": call_id,
+                        "tool_name": name,
+                        "status": ExecutionStatus.COMPLETED.value.upper(),
+                        "output": str(result),
+                    }
+                )
                 batch_outputs.append(str(result))
                 tool_messages.append(ToolMessage(content=str(result), tool_call_id=call_id))
             except Exception as exc:  # noqa: BLE001 - tool execution boundary
@@ -667,6 +774,15 @@ def build_graph(history_db: ActionHistoryDB | None = None, checkpointer: Any | N
                         f"Tool timed out with an unknown outcome: {exc}. "
                         "Please verify whether it completed before retrying."
                     )
+                    _emit(
+                        {
+                            "type": "tool_result",
+                            "tool_call_id": call_id,
+                            "tool_name": name,
+                            "status": ExecutionStatus.UNKNOWN.value.upper(),
+                            "output": msg_text,
+                        }
+                    )
                     batch_outputs.append(msg_text)
                     tool_messages.append(ToolMessage(content=msg_text, tool_call_id=call_id))
                 else:
@@ -678,6 +794,15 @@ def build_graph(history_db: ActionHistoryDB | None = None, checkpointer: Any | N
                     )
                     saw_failed_or_denied = True
                     msg_text = f"Tool failed: {exc}"
+                    _emit(
+                        {
+                            "type": "tool_result",
+                            "tool_call_id": call_id,
+                            "tool_name": name,
+                            "status": ExecutionStatus.FAILED.value.upper(),
+                            "output": msg_text,
+                        }
+                    )
                     batch_outputs.append(msg_text)
                     tool_messages.append(ToolMessage(content=msg_text, tool_call_id=call_id))
 

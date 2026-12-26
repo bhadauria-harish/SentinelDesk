@@ -1,8 +1,10 @@
 import json
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 import sounddevice as sd
+from dotenv import load_dotenv
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 
@@ -14,6 +16,9 @@ from sentineldesk.brain.providers import (
     resolve_llm_provider,
 )
 from sentineldesk.history.db import ActionHistoryDB
+from sentineldesk.mcp.bridge import MCPBridge
+from sentineldesk.mcp.config_loader import load_mcp_connections
+from sentineldesk.replay.cassette import CassetteRecorder, build_turn_record
 from sentineldesk.safety.emergency_stop import (
     GlobalStopHotkey,
     clear_stop,
@@ -40,18 +45,128 @@ def _extract_tool_names(messages: list[Any]) -> list[str]:
     return names
 
 
+def _new_thread_config() -> dict[str, dict[str, str]]:
+    stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+    return {"configurable": {"thread_id": f"voice-session-{stamp}-{uuid.uuid4().hex[:6]}"}}
+
+
+def _format_exception(exc: BaseException) -> str:
+    """Unwraps nested ExceptionGroups so TaskGroup startup failures show their real cause."""
+    if isinstance(exc, BaseExceptionGroup):
+        parts = [_format_exception(sub) for sub in exc.exceptions]
+        return "; ".join(parts)
+    return f"{type(exc).__name__}: {exc}"
+
+
 def main() -> None:
     db = ActionHistoryDB()
     db.recover_after_crash()
 
     llm_provider = resolve_llm_provider()
     llm_model = resolve_llm_model(llm_provider, role="router")
+    cassette_recorder = CassetteRecorder()
+    turn_events: list[dict[str, Any]] = []
+    open_cassette: dict[str, Any] | None = None
+    turn_counter = 0
+
+    def _on_graph_event(event: dict[str, Any]) -> None:
+        turn_events.append(event)
+
+    def _flush_cassette(
+        state_dict: dict[str, Any],
+        timings: dict[str, Any] | None = None,
+    ) -> None:
+        try:
+            record = build_turn_record(
+                session_id=cassette_recorder.session_id,
+                turn_index=state_dict["turn_index"],
+                router_model=f"{llm_provider}/{llm_model}",
+                transcript=state_dict["transcript"],
+                had_pending_interrupt=state_dict["had_pending_interrupt"],
+                llm_turns=state_dict["llm_turns"],
+                policy_decisions=state_dict["policy_decisions"],
+                interrupts=state_dict["interrupts"],
+                tool_results=state_dict["tool_results"],
+                final_response=state_dict["final_response"],
+                emergency_stopped=state_dict["emergency_stopped"],
+                error=state_dict["error"],
+                timings=timings,
+            )
+            cassette_recorder.append_turn(record)
+        except Exception as exc:  # noqa: BLE001 - cassette recording must never crash live turns
+            print(f"[warn] Cassette recording failed ({type(exc).__name__}): {exc}")
+
+    mcp_bridge: MCPBridge | None = None
+    mcp_extra_tools: list[Any] = []
+    if config.MCP_ENABLED and config.MCP_CONFIG_PATH.exists():
+        try:
+            load_dotenv(config.BASE_DIR / ".env", override=False)
+            mcp_conns = load_mcp_connections(config.MCP_CONFIG_PATH)
+            mcp_bridge = MCPBridge(mcp_conns)
+            mcp_extra_tools = mcp_bridge.connect()
+            print(
+                f"[mcp] Connected: {len(mcp_bridge.allowed_tools)} allowed tool(s), "
+                f"{len(mcp_bridge.blocked_tools)} blocked by default-deny"
+            )
+        except Exception as exc:  # noqa: BLE001 - graceful degradation if MCP fails
+            print(f"[warn] MCP startup failed: {_format_exception(exc)}")
+            if mcp_bridge is not None:
+                mcp_bridge.close()
+                mcp_bridge = None
+            mcp_extra_tools = []
+
     checkpointer, checkpoint_conn = create_sqlite_checkpointer(config.CHECKPOINTS_DB)
-    graph = build_graph(history_db=db, checkpointer=checkpointer)
-    thread_config = {"configurable": {"thread_id": "voice-session-main"}}
+    graph = build_graph(
+        history_db=db,
+        checkpointer=checkpointer,
+        on_event=_on_graph_event,
+        extra_tools=mcp_extra_tools or None,
+    )
+    thread_config = _new_thread_config()
     last_turn_meta: dict[str, Any] = {}
+    pending_cassette_flush: dict[str, Any] | None = None
+
+    def _extract_llm_turns(messages: list[Any]) -> list[dict[str, Any]]:
+        turns: list[dict[str, Any]] = []
+        for msg in messages:
+            if isinstance(msg, AIMessage):
+                turns.append(
+                    {
+                        "content": normalize_message_text(msg.content),
+                        "tool_calls": [
+                            {
+                                "id": str(tc.get("id", "")),
+                                "name": str(tc.get("name", "")),
+                                "args": dict(tc.get("args") or {}),
+                            }
+                            for tc in (getattr(msg, "tool_calls", None) or [])
+                        ],
+                    }
+                )
+        return turns
+
+    def _merge_events(bucket: dict[str, Any], events: list[dict[str, Any]]) -> None:
+        for ev in events:
+            ev_type = ev.get("type")
+            payload = {k: v for k, v in ev.items() if k != "type"}
+            if ev_type == "policy_decision":
+                if not any(
+                    d.get("tool_call_id") == payload.get("tool_call_id")
+                    for d in bucket["policy_decisions"]
+                ):
+                    bucket["policy_decisions"].append(payload)
+            elif ev_type == "interrupt":
+                bucket["interrupts"].append(payload)
+            elif ev_type == "tool_result" and not any(
+                r.get("tool_call_id") == payload.get("tool_call_id")
+                for r in bucket["tool_results"]
+            ):
+                bucket["tool_results"].append(payload)
 
     def handle_voice_command(transcript: str) -> str:
+        nonlocal open_cassette, pending_cassette_flush, turn_counter
+        turn_events.clear()
+        pending_cassette_flush = None
         last_turn_meta.clear()
         last_turn_meta.update(
             {
@@ -64,20 +179,56 @@ def main() -> None:
             }
         )
 
+        resuming_interrupt = False
         try:
             state = graph.get_state(thread_config)
             prev_len = len(state.values.get("messages", [])) if state.values else 0
 
             if state.next:
+                resuming_interrupt = True
                 last_turn_meta["was_confirmation_reply"] = True
+                if open_cassette is None:
+                    turn_counter += 1
+                    open_cassette = {
+                        "turn_index": turn_counter,
+                        "transcript": transcript,
+                        "had_pending_interrupt": True,
+                        "llm_turns": [],
+                        "policy_decisions": [],
+                        "interrupts": [],
+                        "tool_results": [],
+                        "final_response": "",
+                        "emergency_stopped": False,
+                        "error": None,
+                    }
                 # If Ctrl+Alt+X was hit while waiting for approval, force-cancel cleanly in SQLite
                 if is_stop_requested():
                     last_turn_meta["emergency_stopped"] = True
+                    open_cassette["emergency_stopped"] = True
                     clear_stop()
                     graph.invoke(Command(resume="cancel"), thread_config)
+                    _merge_events(open_cassette, turn_events)
+                    open_cassette["final_response"] = (
+                        "Emergency stop triggered. Pending action cancelled."
+                    )
+                    pending_cassette_flush = open_cassette
+                    open_cassette = None
                     return "Emergency stop triggered. Pending action cancelled."
                 result = graph.invoke(Command(resume=transcript), thread_config)
             else:
+                turn_counter += 1
+                open_cassette = {
+                    "turn_index": turn_counter,
+                    "transcript": transcript,
+                    "had_pending_interrupt": False,
+                    "llm_turns": [],
+                    "policy_decisions": [],
+                    "interrupts": [],
+                    "tool_results": [],
+                    "final_response": "",
+                    "emergency_stopped": False,
+                    "error": None,
+                }
                 clear_stop()
                 result = graph.invoke(
                     {"messages": [HumanMessage(content=transcript)]},
@@ -86,9 +237,14 @@ def main() -> None:
 
             if is_stop_requested():
                 last_turn_meta["emergency_stopped"] = True
+                if open_cassette is not None:
+                    open_cassette["emergency_stopped"] = True
 
             new_messages = result.get("messages", [])[prev_len:]
             last_turn_meta["tools"] = _extract_tool_names(new_messages)
+            if open_cassette is not None:
+                _merge_events(open_cassette, turn_events)
+                open_cassette["llm_turns"].extend(_extract_llm_turns(new_messages))
 
             updated_state = graph.get_state(thread_config)
             if updated_state.next and updated_state.tasks and updated_state.tasks[0].interrupts:
@@ -96,13 +252,25 @@ def main() -> None:
                 payload = updated_state.tasks[0].interrupts[0].value
                 return str(payload.get("question", "Please confirm or cancel."))
 
-            return normalize_message_text(result["messages"][-1].content)
+            reply = normalize_message_text(result["messages"][-1].content)
+            if open_cassette is not None:
+                open_cassette["final_response"] = reply
+                pending_cassette_flush = open_cassette
+                open_cassette = None
+            return reply
         except Exception as exc:  # noqa: BLE001 - voice turn boundary
             last_turn_meta["error"] = type(exc).__name__
+            if open_cassette is not None:
+                _merge_events(open_cassette, turn_events)
+                open_cassette["error"] = type(exc).__name__
+                if not resuming_interrupt:
+                    pending_cassette_flush = open_cassette
+                    open_cassette = None
             print(f"[error] Command failed ({type(exc).__name__}): {exc}")
             return "Sorry, something went wrong while handling that command."
 
     def record_turn_metrics(timing: dict[str, Any]) -> None:
+        nonlocal pending_cassette_flush
         entry = {
             "timestamp_utc": datetime.now(UTC).isoformat(),
             "llm_provider": llm_provider,
@@ -111,15 +279,28 @@ def main() -> None:
             **last_turn_meta,
         }
         _append_latency_log(entry)
+        if pending_cassette_flush is not None:
+            _flush_cassette(pending_cassette_flush, timings=timing)
+            pending_cassette_flush = None
 
     def clear_pending_interrupt() -> None:
+        nonlocal open_cassette, thread_config
         try:
             state = graph.get_state(thread_config)
             if state.next:
+                turn_events.clear()
                 clear_stop()
                 graph.invoke(Command(resume="cancel"), thread_config)
+                if open_cassette is not None:
+                    _merge_events(open_cassette, turn_events)
+                    open_cassette["final_response"] = "Action cancelled on session end."
+                    _flush_cassette(open_cassette)
+                    open_cassette = None
         except Exception as exc:  # noqa: BLE001 - cleanup must not crash shutdown
             print(f"[warn] Failed to clear pending interrupt ({type(exc).__name__}): {exc}")
+        finally:
+            # Start the next wake session with a clean thread so old topics never leak in.
+            thread_config = _new_thread_config()
 
     stop_hotkey = GlobalStopHotkey()
     register_stop_callback(sd.stop)
@@ -144,6 +325,8 @@ def main() -> None:
         stop_hotkey.stop()
         unregister_stop_callback(sd.stop)
         close_browser_session()
+        if mcp_bridge is not None:
+            mcp_bridge.close()
         checkpoint_conn.close()
 
 

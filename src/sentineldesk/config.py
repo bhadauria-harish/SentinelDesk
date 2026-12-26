@@ -67,6 +67,17 @@ HISTORY_DB_PATH = DATA_DIR / "history.db"
 CHECKPOINTS_DB = DATA_DIR / "checkpoints.db"
 CHECKPOINT_STRICT_MSGPACK = True
 
+# Deterministic replay cassettes (gitignored under data/)
+CASSETTES_DIR = DATA_DIR / "cassettes"
+RECORD_CASSETTES = True
+CASSETTE_MAX_OUTPUT_CHARS = 4000
+
+# Policy-gated MCP Tool Bridge (opt-in; configure via data/mcp_servers.json)
+MCP_ENABLED = True  # Opt-in until user places data/mcp_servers.json
+MCP_CONFIG_PATH = DATA_DIR / "mcp_servers.json"
+MCP_TOOL_TIMEOUT_SECONDS = 25.0
+MCP_MAX_OUTPUT_CHARS = 6000
+
 # Gmail API
 GMAIL_CREDENTIALS_FILE = CREDENTIALS_DIR / "gmail_credentials.json"
 GMAIL_TOKEN_FILE = CREDENTIALS_DIR / "gmail_token.json"

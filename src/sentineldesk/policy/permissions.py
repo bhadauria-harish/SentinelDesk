@@ -50,6 +50,22 @@ TOOL_PERMISSIONS: dict[str, PermissionLevel] = {
     "vision_stub": PermissionLevel.AUTO,
 }
 
+# Explicit default-deny manifest for namespaced MCP tools (<server>_<tool>).
+# Any MCP tool NOT listed here evaluates strictly to PermissionLevel.BLOCKED.
+MCP_TOOL_PERMISSIONS: dict[str, PermissionLevel] = {
+    # Read-only tools
+    "github_get_me": PermissionLevel.AUTO,
+    "github_search_repositories": PermissionLevel.AUTO,
+    "github_list_commits": PermissionLevel.AUTO,
+    "github_get_file_contents": PermissionLevel.AUTO,
+    "github_list_issues": PermissionLevel.AUTO,
+    "local_notes_read_file": PermissionLevel.AUTO,
+
+    # Write/side-effect tools (require voice confirmation)
+    "github_create_issue": PermissionLevel.APPROVAL,
+    "github_merge_pull_request": PermissionLevel.DUAL_APPROVAL,
+}
+
 SAFE_URL_SCHEMES = {"http", "https"}
 
 
@@ -62,10 +78,28 @@ class PolicyDecision:
     reason: str
 
 
+def register_mcp_tool_policy(tool_name: str, level: PermissionLevel) -> None:
+    """Explicitly assigns a permission level to a namespaced MCP tool."""
+    clean = str(tool_name or "").strip()
+    if not clean:
+        raise ValueError("MCP tool name must be non-empty.")
+    if clean in TOOL_PERMISSIONS:
+        raise ValueError(f"Cannot override built-in tool policy for '{clean}'.")
+    MCP_TOOL_PERMISSIONS[clean] = level
+
+
+def is_mcp_tool(tool_name: str) -> bool:
+    """Returns True if `tool_name` is registered in the MCP policy manifest."""
+    return tool_name in MCP_TOOL_PERMISSIONS
+
+
 def evaluate_policy(tool_name: str, args: dict[str, Any] | None = None) -> PolicyDecision:
     """Evaluates a tool call and returns its effective permission level."""
     args = args or {}
-    base_level = TOOL_PERMISSIONS.get(tool_name, PermissionLevel.BLOCKED)
+    base_level = TOOL_PERMISSIONS.get(
+        tool_name,
+        MCP_TOOL_PERMISSIONS.get(tool_name, PermissionLevel.BLOCKED),
+    )
 
     if base_level == PermissionLevel.BLOCKED:
         return PolicyDecision(

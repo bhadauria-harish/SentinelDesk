@@ -284,6 +284,21 @@ Passwords, OTPs, and card fields remain permanently blocked during autonomous ru
 
 </details>
 
+<details>
+<summary><b>MCP Tool Bridge (Optional, Default-Deny)</b></summary>
+
+Connect external Model Context Protocol (MCP) servers (`stdio`, `http`, or `sse`) behind SentinelDesk's default-deny policy engine and `<untrusted_mcp_content>` prompt-injection wrappers:
+
+1. Copy `mcp_servers.example.json` to `data/mcp_servers.json` (gitignored) and use `${ENV_VAR}` placeholders for any tokens—never commit secrets.
+2. Explicitly grant each allowed namespaced tool (`<server>_<tool>`) inside `MCP_TOOL_PERMISSIONS` in `src/sentineldesk/policy/permissions.py` (every undeclared MCP tool stays `BLOCKED` and is excluded from LLM bindings).
+3. Validate your config and policy manifest without executing any tool:
+   ```powershell
+   uv run python -m sentineldesk.mcp.bridge --check
+   ```
+4. Set `MCP_ENABLED = True` in `src/sentineldesk/config.py`. If a server fails to connect on startup, SentinelDesk logs a warning and continues running with built-in tools.
+
+</details>
+
 ### 5. Launch SentinelDesk
 
 ```powershell

@@ -1,0 +1,22 @@
+{
+  "_note": "Copy to data/mcp_servers.json and set MCP_ENABLED = True in src/sentineldesk/config.py. Use ${ENV_VAR} placeholders only—never commit real secrets. Every MCP tool defaults to BLOCKED until explicitly added to MCP_TOOL_PERMISSIONS in src/sentineldesk/policy/permissions.py.",
+  "servers": {
+    "local_notes": {
+      "enabled": false,
+      "transport": "stdio",
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "@modelcontextprotocol/server-filesystem", "${SENTINELDESK_NOTES_DIR}"],
+      "env": {
+        "LOG_LEVEL": "warning"
+      }
+    },
+    "github": {
+      "enabled": false,
+      "transport": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_MCP_TOKEN}"
+      }
+    }
+  }
+}
