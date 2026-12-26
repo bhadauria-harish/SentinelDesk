@@ -22,6 +22,7 @@ TOOL_PERMISSIONS: dict[str, PermissionLevel] = {
     "get_system_status": PermissionLevel.AUTO,
     "set_system_volume": PermissionLevel.AUTO,
     "media_control": PermissionLevel.AUTO,
+    "scroll_active_window": PermissionLevel.AUTO,
     # Layer 1: Local Files (approved folders only)
     "list_files": PermissionLevel.AUTO,
     "search_files": PermissionLevel.AUTO,
@@ -42,6 +43,7 @@ TOOL_PERMISSIONS: dict[str, PermissionLevel] = {
     "web_click": PermissionLevel.AUTO,
     "web_type": PermissionLevel.AUTO,
     "web_scroll": PermissionLevel.AUTO,
+    "web_open_item": PermissionLevel.AUTO,
     # Layer 2: Coding Dispatcher & Scoped Fallback (workspace/mode checks in evaluate_policy)
     "detect_coding_agents": PermissionLevel.AUTO,
     "read_code_file": PermissionLevel.AUTO,
@@ -124,7 +126,14 @@ def evaluate_policy(tool_name: str, args: dict[str, Any] | None = None) -> Polic
             )
 
     # DOM-backed browser policy: block sensitive/file-upload fields and escalate write/submit actions
-    if tool_name in {"web_navigate", "web_snapshot", "web_click", "web_type", "web_scroll"}:
+    if tool_name in {
+        "web_navigate",
+        "web_snapshot",
+        "web_click",
+        "web_type",
+        "web_scroll",
+        "web_open_item",
+    }:
         verdict, reason = inspect_browser_action_risk(tool_name, args)
         if verdict == "blocked":
             return PolicyDecision(

@@ -160,11 +160,27 @@ class ElementMeta:
         )
 
 
+@dataclass(frozen=True)
+class IndexedWebItem:
+    index: int
+    text: str
+    role: str
+    tag: str
+    href: str = ""
+    input_type: str = ""
+    selector_hint: str = ""
+    is_password: bool = False
+    is_file_input: bool = False
+    is_submit: bool = False
+    element_id: int = 0
+
+
 @dataclass
 class SnapshotState:
     url: str = ""
     title: str = ""
     elements: dict[int, ElementMeta] = field(default_factory=dict)
+    indexed_items: dict[int, IndexedWebItem] = field(default_factory=dict)
 
 
 _SNAPSHOT_LOCK = threading.Lock()
@@ -177,18 +193,65 @@ def reset_snapshot_state() -> None:
         _LATEST_SNAPSHOT.url = ""
         _LATEST_SNAPSHOT.title = ""
         _LATEST_SNAPSHOT.elements = {}
+        _LATEST_SNAPSHOT.indexed_items = {}
 
 
-def set_snapshot_state(url: str, title: str, elements: list[ElementMeta]) -> None:
+def set_snapshot_state(
+    url: str,
+    title: str,
+    elements: list[ElementMeta],
+    indexed_items: list[IndexedWebItem] | None = None,
+) -> None:
     with _SNAPSHOT_LOCK:
         _LATEST_SNAPSHOT.url = url
         _LATEST_SNAPSHOT.title = title
         _LATEST_SNAPSHOT.elements = {el.element_id: el for el in elements}
+        if indexed_items is not None:
+            _LATEST_SNAPSHOT.indexed_items = {item.index: item for item in indexed_items}
+        else:
+            _LATEST_SNAPSHOT.indexed_items = {}
 
 
 def get_cached_element(element_id: int) -> ElementMeta | None:
     with _SNAPSHOT_LOCK:
         return _LATEST_SNAPSHOT.elements.get(int(element_id))
+
+
+def peek_indexed_web_item(index: int) -> dict[str, Any] | None:
+    """Returns cached metadata for 1-based indexed item without executing any browser action."""
+    with _SNAPSHOT_LOCK:
+        item = _LATEST_SNAPSHOT.indexed_items.get(int(index))
+    if item is None:
+        return None
+    return {
+        "index": item.index,
+        "text": item.text,
+        "role": item.role,
+        "tag": item.tag,
+        "href": item.href,
+        "input_type": item.input_type,
+        "selector_hint": item.selector_hint,
+        "is_password": item.is_password,
+        "is_file_input": item.is_file_input,
+        "is_submit": item.is_submit,
+        "element_id": item.element_id,
+    }
+
+
+def get_active_browser_context() -> dict[str, Any]:
+    """Read-only active browser snapshot summary (never launches Playwright Chrome)."""
+    with _SNAPSHOT_LOCK:
+        url = _LATEST_SNAPSHOT.url
+        title = _LATEST_SNAPSHOT.title
+        items = sorted(_LATEST_SNAPSHOT.indexed_items.values(), key=lambda i: i.index)
+    preview_limit = int(getattr(config, "WEB_CONTEXT_PREVIEW_ITEMS", 8))
+    return {
+        "active": bool(url),
+        "url": url,
+        "title": title,
+        "indexed_items_count": len(items),
+        "indexed_items_preview": [f"[{i.index}] {i.text}" for i in items[:preview_limit]],
+    }
 
 
 def get_cached_host() -> str:
@@ -292,6 +355,28 @@ def inspect_browser_action_risk(tool_name: str, args: dict[str, Any]) -> tuple[s
 
         return "auto", f"Safe navigation click on '{meta.label}'."
 
+    if tool_name == "web_open_item":
+        raw_idx = args.get("index")
+        try:
+            idx = int(raw_idx)
+        except (TypeError, ValueError):
+            return "auto", "Invalid item index will be rejected by tool."
+
+        item = peek_indexed_web_item(idx)
+        if item is None:
+            return "auto", "Out-of-range item index will be rejected by tool."
+
+        label = str(item.get("text", "")).strip()
+        if item.get("is_password") or _SENSITIVE_FIELD_RE.search(label):
+            return "blocked", f"Blocked interaction with sensitive item [{idx}]: '{label}'."
+        if item.get("is_file_input"):
+            return "blocked", f"Blocked file-upload item [{idx}]: '{label}'."
+        if getattr(config, "BROWSER_APPROVE_ALL_CLICKS", False):
+            return "approval", f"Strict mode: click item [{idx}]: '{label}' requires confirmation."
+        if item.get("is_submit") or _RISKY_ACTION_RE.search(label):
+            return "approval", f"Write or submit item [{idx}]: '{label}' requires confirmation."
+        return "auto", f"Safe navigation item [{idx}]: '{label}'."
+
     if tool_name == "web_type":
         raw_id = args.get("element_id")
         press_enter = bool(args.get("press_enter", False))
@@ -324,11 +409,21 @@ def inspect_browser_action_risk(tool_name: str, args: dict[str, Any]) -> tuple[s
 
 def describe_browser_target(tool_name: str, args: dict[str, Any]) -> str | None:
     """Formats a clear spoken confirmation prompt using the real cached DOM label and site host."""
-    if tool_name not in ("web_click", "web_type"):
+    if tool_name not in ("web_click", "web_type", "web_open_item"):
         return None
 
     host = get_cached_host()
     site_suffix = f" on {host}" if host else ""
+    if tool_name == "web_open_item":
+        try:
+            idx = int(args.get("index", -1))
+            item = peek_indexed_web_item(idx)
+        except (TypeError, ValueError):
+            idx = -1
+            item = None
+        label = str(item.get("text", "")).strip() if item else f"item {idx}"
+        return f'Click item [{idx}]: "{label}"{site_suffix}? Say confirm or cancel.'
+
     try:
         meta = get_cached_element(int(args.get("element_id", -1)))
     except (TypeError, ValueError):
@@ -338,6 +433,28 @@ def describe_browser_target(tool_name: str, args: dict[str, Any]) -> str | None:
 
     if tool_name == "web_click":
         return f"Confirm clicking '{label}'{site_suffix}? Say confirm or cancel."
+
+    if tool_name == "web_open_item":
+        raw_idx = args.get("index")
+        try:
+            idx = int(raw_idx)
+        except (TypeError, ValueError):
+            return "auto", "Invalid item index will be rejected by tool."
+
+        item = peek_indexed_web_item(idx)
+        if item is None:
+            return "auto", "Out-of-range item index will be rejected by tool."
+
+        label = str(item.get("text", "")).strip()
+        if item.get("is_password") or _SENSITIVE_FIELD_RE.search(label):
+            return "blocked", f"Blocked interaction with sensitive item [{idx}]: '{label}'."
+        if item.get("is_file_input"):
+            return "blocked", f"Blocked file-upload item [{idx}]: '{label}'."
+        if getattr(config, "BROWSER_APPROVE_ALL_CLICKS", False):
+            return "approval", f"Strict mode: click item [{idx}]: '{label}' requires confirmation."
+        if item.get("is_submit") or _RISKY_ACTION_RE.search(label):
+            return "approval", f"Write or submit item [{idx}]: '{label}' requires confirmation."
+        return "auto", f"Safe navigation item [{idx}]: '{label}'."
 
     if tool_name == "web_type":
         action = "typing and submitting into" if args.get("press_enter") else "typing into"
@@ -350,6 +467,40 @@ def _wrap_untrusted_web(text: str) -> str:
     cleaned = _CLOSING_TAG_RE.sub("[removed_close_tag]", text)
     cleaned = _OPENING_TAG_RE.sub("[removed_open_tag]", cleaned)
     return f"<untrusted_web_content>\n{cleaned}\n</untrusted_web_content>"
+
+
+def _build_indexed_items(elements: list[ElementMeta]) -> list[IndexedWebItem]:
+    max_items = int(getattr(config, "WEB_SNAPSHOT_MAX_INDEXED_ITEMS", 30))
+    seen_hrefs: set[str] = set()
+    items: list[IndexedWebItem] = []
+
+    for meta in elements:
+        if len(items) >= max_items:
+            break
+        if meta.role not in {"link", "button"} and meta.tag not in {"a", "button"} and not meta.is_file_input and not meta.is_password:
+            continue
+        norm_href = meta.href.strip()
+        if norm_href and norm_href in seen_hrefs:
+            continue
+        if norm_href:
+            seen_hrefs.add(norm_href)
+        idx = len(items) + 1
+        items.append(
+            IndexedWebItem(
+                index=idx,
+                text=meta.label or f"{meta.role} {idx}",
+                role=meta.role,
+                tag=meta.tag,
+                href=norm_href,
+                input_type=meta.input_type,
+                selector_hint=f'[data-sentineldesk-id="{meta.element_id}"]',
+                is_password=meta.is_password,
+                is_file_input=meta.is_file_input,
+                is_submit=meta.is_submit,
+                element_id=meta.element_id,
+            )
+        )
+    return items
 
 
 def _format_snapshot(raw: dict[str, Any]) -> str:
@@ -368,6 +519,7 @@ def _format_snapshot(raw: dict[str, Any]) -> str:
             label=str(item.get("label", "")),
             href=str(item.get("href", "")),
             is_password=bool(item.get("is_password", False)),
+            is_file_input=bool(item.get("is_file_input", False)),
             is_submit=bool(item.get("is_submit", False)),
             is_contenteditable=bool(item.get("is_contenteditable", False)),
         )
@@ -375,12 +527,20 @@ def _format_snapshot(raw: dict[str, Any]) -> str:
         extra = " [password - blocked]" if meta.is_password else (" [submit]" if meta.is_submit else "")
         elem_lines.append(f"[{meta.element_id}] ({meta.role}) {meta.label}{extra}")
 
-    set_snapshot_state(url=url, title=title, elements=metas)
+    indexed = _build_indexed_items(metas)
+    set_snapshot_state(url=url, title=title, elements=metas, indexed_items=indexed)
 
+    indexed_block = (
+        "\n".join(f"[{i.index}] {i.text}" for i in indexed)
+        if indexed
+        else "(no indexed items)"
+    )
     elements_block = "\n".join(elem_lines) if elem_lines else "(no visible interactive elements)"
     rendered = (
         f"URL: {url}\n"
         f"Title: {title}\n"
+        f"Indexed items ({len(indexed)}):\n"
+        f"{indexed_block}\n\n"
         f"Interactive elements ({len(metas)}):\n"
         f"{elements_block}\n\n"
         f"Visible text:\n{snippet or '(empty)'}"
@@ -638,7 +798,39 @@ def web_scroll(direction: str = "down") -> str:
         return str(exc)
 
 
-BROWSER_TOOLS = [web_navigate, web_snapshot, web_click, web_type, web_scroll]
+@tool
+def web_open_item(index: int) -> str:
+    """Open or click numbered item [index] (1-based) from the latest indexed browser snapshot and return the refreshed snapshot."""
+    try:
+        idx = int(index)
+    except (TypeError, ValueError):
+        return f"Invalid item index '{index}'. Provide a positive integer from the indexed snapshot."
+
+    if idx < 1:
+        return "Item index must be 1 or greater."
+
+    item = peek_indexed_web_item(idx)
+    if item is None:
+        return (
+            f"Item [{idx}] is not in the current indexed snapshot. "
+            "Call web_snapshot() or web_navigate() first."
+        )
+
+    href = str(item.get("href", "")).strip()
+    if href and href.lower().startswith(("http://", "https://", "javascript:", "file:", "ftp:")):
+        ok, msg = _validate_http_url(href)
+        if not ok:
+            return msg
+
+    try:
+        element_id = int(item.get("element_id", 0))
+        raw = _get_browser_session().click(element_id)
+        return _format_snapshot(raw)
+    except RuntimeError as exc:
+        return str(exc)
+
+
+BROWSER_TOOLS = [web_navigate, web_snapshot, web_click, web_type, web_scroll, web_open_item]
 
 
 def open_profile_for_manual_login(start_url: str = "https://www.google.com") -> None:

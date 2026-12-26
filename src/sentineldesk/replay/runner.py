@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 
+from sentineldesk import config
 from sentineldesk.brain import graph as graph_module
 from sentineldesk.history.db import ActionHistoryDB
 from sentineldesk.replay.diff import SuiteReplayReport, TurnReplayReport, diff_turn
@@ -137,9 +138,11 @@ def _isolated_replay_env(
     """Temporarily replaces every TOOL_MAP entry with fail-closed stubs (and LLM in offline mode)."""
     original_tool_map = dict(graph_module.TOOL_MAP)
     original_build_llm = graph_module._build_llm
+    original_ws_enabled = getattr(config, "WORKSTATION_CONTEXT_ENABLED", True)
     recorded_results = list(cassette.get("tool_results") or [])
 
     try:
+        config.WORKSTATION_CONTEXT_ENABLED = False
         for name in list(original_tool_map.keys()):
             graph_module.TOOL_MAP[name] = _ReplayStubTool(
                 name,
@@ -151,6 +154,7 @@ def _isolated_replay_env(
             graph_module._build_llm = lambda: scripted
         yield
     finally:
+        config.WORKSTATION_CONTEXT_ENABLED = original_ws_enabled
         graph_module.TOOL_MAP.clear()
         graph_module.TOOL_MAP.update(original_tool_map)
         graph_module._build_llm = original_build_llm

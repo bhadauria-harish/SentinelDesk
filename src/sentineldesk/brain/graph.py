@@ -25,6 +25,10 @@ from sentineldesk.brain.providers import (
     resolve_llm_provider,
 )
 from sentineldesk.brain.state import AgentState
+from sentineldesk.context.workstation import (
+    capture_workstation_context,
+    format_workstation_context,
+)
 from sentineldesk.history.db import (
     REDACTED_KEYS,
     ActionHistoryDB,
@@ -104,6 +108,22 @@ def _sanitize_step_result(text: str, max_chars: int = MAX_STEP_RESULT_CHARS) -> 
         if f"<{tag}" in cleaned and f"</{tag}>" not in cleaned:
             cleaned += f"\n</{tag}>"
     return cleaned
+
+
+def _extract_last_tool_info(messages: list[Any]) -> tuple[str, str]:
+    """Returns (tool_name, short_target) for the most recent tool call in the current state."""
+    for msg in reversed(messages):
+        if isinstance(msg, AIMessage) and getattr(msg, "tool_calls", None):
+            tc = msg.tool_calls[-1]
+            name = str(tc.get("name", ""))
+            args = tc.get("args") or {}
+            target = ""
+            for key in ("index", "url", "app_name", "folder", "direction", "recipient", "target_file"):
+                if key in args and str(args[key]).strip():
+                    target = f"{key}={args[key]}"
+                    break
+            return name, target
+    return "", ""
 
 
 def _build_plan_context_prompt(state: AgentState) -> str:
@@ -425,6 +445,15 @@ def build_graph(
         system_content = AGENT_SYSTEM_PROMPT
         if active_plan:
             system_content = f"{AGENT_SYSTEM_PROMPT}\n\n{_build_plan_context_prompt(state)}"
+
+        # Ephemeral live workstation context: sent to the LLM, never persisted into checkpoints.
+        if getattr(config, "WORKSTATION_CONTEXT_ENABLED", True):
+            last_tool, last_target = _extract_last_tool_info(msgs)
+            ws_block = format_workstation_context(
+                capture_workstation_context(last_tool=last_tool, last_target=last_target)
+            )
+            if ws_block:
+                system_content = f"{system_content}\n\n{ws_block}"
 
         response = _invoke_llm_safely(llm, [SystemMessage(content=system_content), *msgs])
         if hasattr(llm, "last_active_model"):
