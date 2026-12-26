@@ -224,17 +224,38 @@ class AudioIO:
         finally:
             tmp_path.unlink(missing_ok=True)
 
-    def _play_audio(self, data: np.ndarray, src_sr: int) -> None:
+    def _play_audio(
+        self,
+        data: np.ndarray,
+        src_sr: int,
+        *,
+        barge_in_event: threading.Event | None = None,
+    ) -> None:
         dst_sr = get_output_sample_rate(src_sr)
         aligned = resample_audio(data, src_sr, dst_sr)
         sd.play(aligned, dst_sr)
-        sd.wait()
+        if barge_in_event is None:
+            sd.wait()
+            return
+        try:
+            stream = sd.get_stream()
+        except Exception:  # noqa: BLE001 - fallback cleanly in mocked environments
+            stream = None
+        if stream is None:
+            sd.wait()
+            return
+        while getattr(stream, "active", False):
+            if is_stop_requested() or barge_in_event.is_set():
+                sd.stop()
+                return
+            time.sleep(0.03)
 
     def speak_pipelined(
         self,
         text: str,
         *,
         stop_check: Callable[[], bool] | None = None,
+        barge_in_event: threading.Event | None = None,
         ducker: Any | None = None,
         synth_fn: Callable[[str], tuple[np.ndarray, int]] | None = None,
         play_fn: Callable[[np.ndarray, int], None] | None = None,
@@ -248,13 +269,19 @@ class AudioIO:
             return None
 
         def _stopped() -> bool:
-            return is_stop_requested() or (stop_check is not None and bool(stop_check()))
+            return (
+                is_stop_requested()
+                or (barge_in_event is not None and barge_in_event.is_set())
+                or (stop_check is not None and bool(stop_check()))
+            )
 
         if _stopped():
             return None
 
         synthesize = synth_fn or self._synthesize_to_audio
-        play = play_fn or self._play_audio
+        play = play_fn or (
+            lambda audio, sr: self._play_audio(audio, sr, barge_in_event=barge_in_event)
+        )
         t_start = time.perf_counter()
         first_audio_s: float | None = None
 
@@ -346,20 +373,25 @@ class AudioIO:
 
         return first_audio_s
 
-    def speak(self, text: str) -> float | None:
+    def speak(
+        self,
+        text: str,
+        *,
+        barge_in_event: threading.Event | None = None,
+    ) -> float | None:
         """Synthesizes text with edge-tts and plays it (pipelined when TTS_PIPELINED is True)."""
         if not text.strip():
             return None
         if getattr(config, "TTS_PIPELINED", True):
-            return self.speak_pipelined(text)
+            return self.speak_pipelined(text, barge_in_event=barge_in_event)
 
         t_start = time.perf_counter()
         audio, sr = self._synthesize_to_audio(text)
-        if is_stop_requested():
+        if is_stop_requested() or (barge_in_event is not None and barge_in_event.is_set()):
             sd.stop()
             return None
         first_audio_s = time.perf_counter() - t_start
-        self._play_audio(audio, sr)
+        self._play_audio(audio, sr, barge_in_event=barge_in_event)
         return first_audio_s
 
     def record_speech(self, timeout_seconds: float) -> bytes | None:

@@ -60,6 +60,7 @@ def _block_live_external_services(monkeypatch):
     monkeypatch.setattr(config, "FALLBACK_LLM_ENABLED", False, raising=False)
     monkeypatch.setattr(config, "UI_TRAY_ENABLED", False, raising=False)
     monkeypatch.setattr(config, "UI_STATUS_PILL_ENABLED", False, raising=False)
+    monkeypatch.setattr(config, "BARGE_IN_ENABLED", False, raising=False)
     monkeypatch.setattr(MCPBridge, "connect", _blocked_mcp_connect)
     monkeypatch.setattr(fallback_module, "_create_ollama_fallback_llm", _blocked_ollama_fallback)
     monkeypatch.setattr(workstation_module, "get_foreground_window_info", lambda: ("", ""))

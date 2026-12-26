@@ -53,6 +53,12 @@ TTS_PIPELINED = True
 TTS_MIN_CHUNK_CHARS = 24
 TTS_MAX_CHUNK_CHARS = 220
 
+# Wake-word barge-in & quick stop commands
+BARGE_IN_ENABLED = True
+BARGE_IN_WAKE_THRESHOLD = 0.75   # Higher than idle threshold to resist speaker self-triggering
+BARGE_IN_COOLDOWN_SECONDS = 0.4  # Ignore initial playback startup transients
+BARGE_IN_MAX_CONSECUTIVE = 5     # Bound chained barge-ins per wake session
+
 # Spoken-channel sanitizer (display logs/cassettes/state remain unmodified)
 SPEECH_SANITIZER_ENABLED = True
 SPEECH_MAX_SENTENCES = 3

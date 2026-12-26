@@ -5,8 +5,10 @@ from enum import Enum, auto
 from typing import Any
 
 from sentineldesk import config
+from sentineldesk.safety.emergency_stop import is_stop_requested
 from sentineldesk.ui.state import UIState, UIStatusSnapshot
 from sentineldesk.voice.audio_io import AudioIO
+from sentineldesk.voice.barge_in import BargeInMonitor, classify_barge_in_phrase
 from sentineldesk.voice.ducking import AudioDucker
 from sentineldesk.voice.speech_formatter import format_for_speech
 from sentineldesk.voice.wake_word import WakeWordListener
@@ -81,7 +83,45 @@ class VoiceStateMachine:
         stt_s = time.perf_counter() - t0
         return transcript, stt_s
 
-    def _handle_command(self, transcript: str, stt_s: float) -> None:
+    def _speak_with_optional_barge_in(
+        self,
+        spoken_text: str,
+        *,
+        allow_barge_in: bool,
+    ) -> tuple[float | None, bool]:
+        """Speaks `spoken_text`, optionally monitoring for wake-word barge-in."""
+        if not allow_barge_in:
+            maybe_first = self.audio_io.speak(spoken_text)
+            first_s = float(maybe_first) if isinstance(maybe_first, (int, float)) else None
+            return first_s, False
+
+        barge_in_event = threading.Event()
+        wake_listener = getattr(self, "wake_listener", None)
+        predictor = getattr(wake_listener, "_model", None)
+        model_key = getattr(wake_listener, "_model_key", None)
+
+        monitor = BargeInMonitor(
+            predictor,
+            barge_in_event=barge_in_event,
+            model_key=model_key,
+        )
+        with monitor:
+            try:
+                maybe_first = self.audio_io.speak(spoken_text, barge_in_event=barge_in_event)
+            except TypeError:
+                maybe_first = self.audio_io.speak(spoken_text)
+
+        first_s = float(maybe_first) if isinstance(maybe_first, (int, float)) else None
+        return first_s, barge_in_event.is_set()
+
+    def _handle_command(
+        self,
+        transcript: str,
+        stt_s: float,
+        *,
+        barge_in_depth: int = 0,
+        had_barge_in: bool = False,
+    ) -> None:
         print(f"[user] {transcript}")
         self._emit_status(UIState.ACTING, transcript[:40])
 
@@ -89,11 +129,18 @@ class VoiceStateMachine:
         display_text = self.on_command(transcript)
         brain_s = time.perf_counter() - t_brain
 
+        is_confirm = bool(self._is_confirmation_fn()) if self._is_confirmation_fn else False
+        max_barge = int(getattr(config, "BARGE_IN_MAX_CONSECUTIVE", 5))
+        allow_barge = (
+            bool(getattr(config, "BARGE_IN_ENABLED", True))
+            and barge_in_depth < max_barge
+        )
+
         tts_s = 0.0
         tts_first_audio_s: float | None = None
+        barged_in = False
         if display_text:
             print(f"[agent] {display_text}")
-            is_confirm = bool(self._is_confirmation_fn()) if self._is_confirmation_fn else False
             spoken_text = (
                 format_for_speech(display_text, is_confirmation=is_confirm)
                 if getattr(config, "SPEECH_SANITIZER_ENABLED", True)
@@ -101,10 +148,11 @@ class VoiceStateMachine:
             )
             if spoken_text:
                 t_tts = time.perf_counter()
-                maybe_first = self.audio_io.speak(spoken_text)
+                tts_first_audio_s, barged_in = self._speak_with_optional_barge_in(
+                    spoken_text,
+                    allow_barge_in=allow_barge,
+                )
                 tts_s = time.perf_counter() - t_tts
-                if isinstance(maybe_first, (int, float)):
-                    tts_first_audio_s = float(maybe_first)
 
         vad_wait_s = float(getattr(config, "END_OF_SPEECH_SILENCE", 1.0))
         est_start_s = vad_wait_s + stt_s + brain_s
@@ -128,10 +176,56 @@ class VoiceStateMachine:
                 "tts_s": round(tts_s, 3),
                 "est_start_s": round(est_start_s, 3),
                 "turn_wall_s": round(turn_wall_s, 3),
+                "barge_in": bool(had_barge_in or barged_in),
             }
             if tts_first_audio_s is not None:
                 metrics["tts_first_audio_s"] = round(tts_first_audio_s, 3)
             self.on_turn_metrics(metrics)
+
+        if not barged_in or is_stop_requested():
+            return
+
+        # Barge-in fired: mic stream from BargeInMonitor is already closed and joined.
+        self._emit_status(UIState.LISTENING, "Listening...")
+        interrupt_transcript, interrupt_stt_s = self._capture_and_transcribe(
+            config.FINAL_LISTEN_TIMEOUT
+        )
+        if is_stop_requested():
+            return
+
+        if is_confirm:
+            # Confirmation safety invariant: stop/cancel/empty MUST cancel the pending interrupt.
+            action, cleaned = classify_barge_in_phrase(interrupt_transcript or "")
+            if action in {"stop", "listen"}:
+                self.on_command("cancel")
+                return
+            self._handle_command(
+                cleaned,
+                interrupt_stt_s,
+                barge_in_depth=barge_in_depth + 1,
+                had_barge_in=True,
+            )
+            return
+
+        action, cleaned = classify_barge_in_phrase(interrupt_transcript or "")
+        if action == "stop":
+            return
+        if action == "listen":
+            next_text, next_stt_s = self._capture_and_transcribe(config.FINAL_LISTEN_TIMEOUT)
+            if is_stop_requested():
+                return
+            next_action, next_cleaned = classify_barge_in_phrase(next_text or "")
+            if next_action != "command":
+                return
+            cleaned = next_cleaned
+            interrupt_stt_s = next_stt_s
+
+        self._handle_command(
+            cleaned,
+            interrupt_stt_s,
+            barge_in_depth=barge_in_depth + 1,
+            had_barge_in=True,
+        )
 
     def run_once(self) -> None:
         """Waits for one wake word session, handles commands/follow-ups, then returns to SLEEP."""
