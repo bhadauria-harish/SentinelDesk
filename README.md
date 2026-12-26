@@ -2,6 +2,8 @@
 
 # 🛡️ SentinelDesk
 
+[![CI](https://github.com/bhadauria-harish/SentinelDesk/actions/workflows/ci.yml/badge.svg)](https://github.com/bhadauria-harish/SentinelDesk/actions/workflows/ci.yml)
+
 **A hands-free, policy-enforced Windows desktop agent built with LangGraph.**
 
 *Speak naturally. Plan safely. Audit every action. Stop everything in one chord (`Ctrl+Alt+X`).*

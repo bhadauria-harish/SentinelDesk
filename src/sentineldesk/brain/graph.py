@@ -6,13 +6,13 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
-from langchain_groq import ChatGroq
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from sentineldesk import config
 from sentineldesk.brain.prompts import AGENT_SYSTEM_PROMPT
+from sentineldesk.brain.providers import build_chat_model
 from sentineldesk.brain.state import AgentState
 from sentineldesk.history.db import (
     REDACTED_KEYS,
@@ -131,7 +131,16 @@ def _is_daily_quota_error(exc: Exception) -> bool:
     err_text = str(exc).lower()
     return any(
         marker in err_text
-        for marker in ("requests per day", "(rpd)", "tokens per day", "(tpd)")
+        for marker in (
+            "requests per day",
+            "(rpd)",
+            "tokens per day",
+            "(tpd)",
+            "insufficient_quota",
+            "resource_exhausted",
+            "quotaexceeded",
+            "quota exceeded",
+        )
     )
 
 
@@ -275,13 +284,12 @@ def _invoke_llm_safely(llm, messages) -> AIMessage:
 
 
 def _build_llm():
-    return ChatGroq(
-        api_key=config.get_secrets().groq_api_key,
-        model=config.ROUTER_MODEL,
-        temperature=0,
-        timeout=config.ROUTER_TIMEOUT_S,
+    return build_chat_model(
+        role="router",
+        tools=TOOLS,
+        timeout_s=config.ROUTER_TIMEOUT_S,
         max_retries=0,  # Keep retry/backoff centralized in _invoke_llm_safely
-    ).bind_tools(TOOLS)
+    )
 
 
 def build_graph(history_db: ActionHistoryDB | None = None):

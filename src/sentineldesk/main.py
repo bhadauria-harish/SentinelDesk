@@ -8,6 +8,11 @@ from langgraph.types import Command
 
 from sentineldesk import config
 from sentineldesk.brain.graph import build_graph
+from sentineldesk.brain.providers import (
+    normalize_message_text,
+    resolve_llm_model,
+    resolve_llm_provider,
+)
 from sentineldesk.history.db import ActionHistoryDB
 from sentineldesk.safety.emergency_stop import (
     GlobalStopHotkey,
@@ -39,6 +44,8 @@ def main() -> None:
     db = ActionHistoryDB()
     db.recover_after_crash()
 
+    llm_provider = resolve_llm_provider()
+    llm_model = resolve_llm_model(llm_provider, role="router")
     graph = build_graph(history_db=db)
     thread_config = {"configurable": {"thread_id": "voice-session-main"}}
     last_turn_meta: dict[str, Any] = {}
@@ -88,7 +95,7 @@ def main() -> None:
                 payload = updated_state.tasks[0].interrupts[0].value
                 return str(payload.get("question", "Please confirm or cancel."))
 
-            return str(result["messages"][-1].content)
+            return normalize_message_text(result["messages"][-1].content)
         except Exception as exc:  # noqa: BLE001 - voice turn boundary
             last_turn_meta["error"] = type(exc).__name__
             print(f"[error] Command failed ({type(exc).__name__}): {exc}")
@@ -97,7 +104,8 @@ def main() -> None:
     def record_turn_metrics(timing: dict[str, Any]) -> None:
         entry = {
             "timestamp_utc": datetime.now(UTC).isoformat(),
-            "router_model": config.ROUTER_MODEL,
+            "llm_provider": llm_provider,
+            "router_model": llm_model,
             **timing,
             **last_turn_meta,
         }
@@ -122,7 +130,10 @@ def main() -> None:
         on_turn_metrics=record_turn_metrics,
     )
 
-    print(f"[{config.APP_NAME}] Starting voice agent (wake word: '{config.WAKE_WORD}')...")
+    print(
+        f"[{config.APP_NAME}] Starting voice agent "
+        f"(llm: {llm_provider}/{llm_model}, wake word: '{config.WAKE_WORD}')..."
+    )
     try:
         vm.run_forever()
     except KeyboardInterrupt:

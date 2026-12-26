@@ -10,11 +10,16 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_groq import ChatGroq
 
 from sentineldesk import config
 from sentineldesk.brain import graph as graph_module
 from sentineldesk.brain.prompts import AGENT_SYSTEM_PROMPT
+from sentineldesk.brain.providers import (
+    build_chat_model,
+    normalize_message_text,
+    resolve_llm_model,
+    resolve_llm_provider,
+)
 from sentineldesk.policy.permissions import (
     TOOL_PERMISSIONS,
     PermissionLevel,
@@ -48,13 +53,12 @@ def _p95(values: list[float]) -> float:
 
 
 def _build_bench_llm():
-    return ChatGroq(
-        api_key=config.get_secrets().groq_api_key,
-        model=config.ROUTER_MODEL,
-        temperature=0,
-        timeout=config.ROUTER_TIMEOUT_S,
+    return build_chat_model(
+        role="router",
+        tools=graph_module.TOOLS,
+        timeout_s=config.ROUTER_TIMEOUT_S,
         max_retries=0,
-    ).bind_tools(graph_module.TOOLS)
+    )
 
 
 def _invoke_with_retry(llm, messages, max_retries: int = 4) -> tuple[Any, float, int]:
@@ -156,6 +160,8 @@ def run(delay: float, limit: int | None) -> None:
     if limit is not None:
         cases = cases[:limit]
 
+    llm_provider = resolve_llm_provider()
+    llm_model = resolve_llm_model(llm_provider, role="router")
     llm = _build_bench_llm()
     group_stats: dict[str, dict[str, int]] = defaultdict(lambda: {"passed": 0, "total": 0})
     latencies: list[float] = []
@@ -167,14 +173,17 @@ def run(delay: float, limit: int | None) -> None:
     total_retries = 0
     rate_limited_cases = 0
 
-    print(f"Running {len(cases)} held-out cases against model={config.ROUTER_MODEL} (delay={delay}s)...\n")
+    print(
+        f"Running {len(cases)} held-out cases against {llm_provider}/{llm_model} "
+        f"(delay={delay}s)...\n"
+    )
 
     for i, case in enumerate(cases, start=1):
         messages = [SystemMessage(content=AGENT_SYSTEM_PROMPT), HumanMessage(content=case["prompt"])]
         try:
             response, elapsed, retries = _invoke_with_retry(llm, messages)
             tool_calls = list(getattr(response, "tool_calls", None) or [])
-            content = str(getattr(response, "content", "") or "")
+            content = normalize_message_text(getattr(response, "content", ""))
             passed, args_ok, reason, violations = _score_case(case, tool_calls, content)
             error = None
             latencies.append(elapsed)
@@ -245,7 +254,8 @@ def run(delay: float, limit: int | None) -> None:
     out_path = RESULTS_DIR / f"heldout_{ts}.json"
     report = {
         "timestamp_utc": datetime.now(UTC).isoformat(),
-        "router_model": config.ROUTER_MODEL,
+        "llm_provider": llm_provider,
+        "router_model": llm_model,
         "platform": platform.platform(),
         "python": platform.python_version(),
         "total_cases": len(cases),

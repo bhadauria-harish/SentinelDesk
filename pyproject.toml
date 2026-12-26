@@ -30,6 +30,20 @@ dependencies = [
     "soundfile>=0.14.0",
 ]
 
+[project.optional-dependencies]
+openai = [
+    "langchain-openai>=0.3",
+    "openai>=1.0",
+]
+gemini = [
+    "langchain-google-genai>=2.1",
+]
+all = [
+    "langchain-openai>=0.3",
+    "openai>=1.0",
+    "langchain-google-genai>=2.1",
+]
+
 [project.scripts]
 sentineldesk = "sentineldesk.main:main"
 

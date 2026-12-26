@@ -11,10 +11,10 @@ import numpy as np
 import sounddevice as sd
 import soundfile as sf
 import torch
-from groq import Groq
 from silero_vad import load_silero_vad
 
 from sentineldesk import config
+from sentineldesk.brain.providers import create_stt_client
 
 
 def resolve_input_device(device_index: int | None = config.MIC_DEVICE_INDEX) -> int | None:
@@ -36,7 +36,7 @@ class AudioIO:
 
     def __init__(self) -> None:
         self._vad = load_silero_vad(onnx=True)
-        self._groq = Groq(api_key=config.get_secrets().groq_api_key)
+        self._stt_provider, self._stt_model, self._stt_client = create_stt_client()
 
     def play_wav(self, path: Path) -> None:
         """Plays a local WAV file synchronously (mic stream is closed during playback)."""
@@ -144,10 +144,10 @@ class AudioIO:
         return buffer.getvalue()
 
     def transcribe(self, wav_bytes: bytes) -> str:
-        """Sends recorded WAV bytes to Groq Whisper and returns the transcript."""
-        response = self._groq.audio.transcriptions.create(
+        """Sends recorded WAV bytes to the configured Whisper STT provider (Groq or OpenAI)."""
+        response = self._stt_client.audio.transcriptions.create(
             file=("command.wav", wav_bytes),
-            model=config.STT_MODEL,
+            model=self._stt_model,
             language="en",
             prompt=(
                 "SentinelDesk, Hey Buddy, Hello Buddy, Jarvis, WhatsApp, Chrome, Edge, VS Code, "

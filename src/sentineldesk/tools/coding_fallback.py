@@ -10,12 +10,12 @@ from langchain_core.messages import (
     ToolMessage,
 )
 from langchain_core.tools import tool
-from langchain_groq import ChatGroq
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from typing_extensions import TypedDict
 
 from sentineldesk import config
+from sentineldesk.brain.providers import build_chat_model
 
 _SKIP_DIRS = {
     ".git",
@@ -38,13 +38,12 @@ class _CodingState(TypedDict):
 
 
 def _build_coding_llm(tools: list[Any]):
-    return ChatGroq(
-        api_key=config.get_secrets().groq_api_key,
-        model=config.ROUTER_MODEL,
-        temperature=0,
-        timeout=config.ROUTER_TIMEOUT_S,
+    return build_chat_model(
+        role="coding",
+        tools=tools,
+        timeout_s=config.ROUTER_TIMEOUT_S,
         max_retries=0,
-    ).bind_tools(tools)
+    )
 
 
 def run_langgraph_coding_fallback(

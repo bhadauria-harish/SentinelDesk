@@ -8,11 +8,37 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 APP_NAME = "SentinelDesk"
 BASE_DIR = Path(__file__).resolve().parents[2]
 
-# Models
+# Default models per provider (user can override any of these in .env)
 STT_MODEL = "whisper-large-v3-turbo"
 ROUTER_MODEL = "openai/gpt-oss-20b"
 PLANNER_MODEL = "openai/gpt-oss-120b"
 TTS_VOICE = "en-US-JennyNeural"
+
+LLM_PROVIDER = "auto"  # "auto" | "groq" | "openai" | "gemini"
+STT_PROVIDER = "auto"  # "auto" | "groq" | "openai"
+
+LLM_DEFAULT_MODELS: dict[str, dict[str, str]] = {
+    "groq": {
+        "router": ROUTER_MODEL,
+        "planner": PLANNER_MODEL,
+        "coding": ROUTER_MODEL,
+    },
+    "openai": {
+        "router": "gpt-4o-mini",
+        "planner": "gpt-4o",
+        "coding": "gpt-4o-mini",
+    },
+    "gemini": {
+        "router": "gemini-3.6-flash",
+        "planner": "gemini-4-hydrogen",
+        "coding": "gemini-3.6-flash",
+    },
+}
+
+STT_DEFAULT_MODELS: dict[str, str] = {
+    "groq": STT_MODEL,
+    "openai": "whisper-1",
+}
 
 # Voice Timers & Audio Settings
 PRIMARY_LISTEN_TIMEOUT = 10.0  # seconds
@@ -89,7 +115,20 @@ class Secrets(BaseSettings):
         extra="ignore",
     )
 
-    groq_api_key: str = Field(..., min_length=1)
+    # Provide at least one API key (user chooses whichever provider(s) they prefer)
+    groq_api_key: str | None = Field(default=None)
+    openai_api_key: str | None = Field(default=None)
+    gemini_api_key: str | None = Field(default=None)
+    google_api_key: str | None = Field(default=None)
+
+    # Optional user-level provider & model overrides
+    llm_provider: str | None = Field(default=None)
+    llm_model: str | None = Field(default=None)
+    coding_model: str | None = Field(default=None)
+    llm_base_url: str | None = Field(default=None)
+    llm_temperature: float | None = Field(default=None)
+    stt_provider: str | None = Field(default=None)
+    stt_model: str | None = Field(default=None)
 
 
 @lru_cache
