@@ -9,6 +9,7 @@ KNOWN_STAGE_KEYS: tuple[str, ...] = (
     "vad_wait_s",
     "stt_s",
     "brain_s",
+    "tts_first_audio_s",
     "tts_s",
     "est_start_s",
     "turn_wall_s",

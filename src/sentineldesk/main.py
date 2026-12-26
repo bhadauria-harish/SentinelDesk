@@ -1,4 +1,6 @@
+import argparse
 import json
+import threading
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -24,9 +26,13 @@ from sentineldesk.safety.emergency_stop import (
     clear_stop,
     is_stop_requested,
     register_stop_callback,
+    request_stop,
     unregister_stop_callback,
 )
 from sentineldesk.tools.browser_tools import close_browser_session
+from sentineldesk.ui.state import StatusHub, UIState
+from sentineldesk.ui.status_pill import StatusPillWindow
+from sentineldesk.ui.tray import SystemTrayController
 from sentineldesk.voice.state_machine import VoiceStateMachine
 
 
@@ -58,9 +64,32 @@ def _format_exception(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
-def main() -> None:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="sentineldesk",
+        description="SentinelDesk — voice-first, policy-enforced Windows desktop agent.",
+    )
+    parser.add_argument("--no-tray", action="store_true", help="Disable the Windows system tray icon.")
+    parser.add_argument("--no-pill", action="store_true", help="Disable the floating status pill.")
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        help="Disable both the system tray icon and floating status pill.",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    cli_args = parse_args(argv)
+    use_tray = bool(config.UI_TRAY_ENABLED) and not cli_args.no_tray and not cli_args.headless
+    use_pill = bool(config.UI_STATUS_PILL_ENABLED) and not cli_args.no_pill and not cli_args.headless
+
     db = ActionHistoryDB()
     db.recover_after_crash()
+
+    pause_event = threading.Event()
+    shutdown_event = threading.Event()
+    status_hub = StatusHub()
 
     llm_provider = resolve_llm_provider()
     llm_model = resolve_llm_model(llm_provider, role="router")
@@ -76,11 +105,15 @@ def main() -> None:
         state_dict: dict[str, Any],
         timings: dict[str, Any] | None = None,
     ) -> None:
+        active_model = f"{llm_provider}/{llm_model}"
+        for ev in state_dict.get("llm_events") or []:
+            if ev.get("model"):
+                active_model = str(ev["model"])
         try:
             record = build_turn_record(
                 session_id=cassette_recorder.session_id,
                 turn_index=state_dict["turn_index"],
-                router_model=f"{llm_provider}/{llm_model}",
+                router_model=active_model,
                 transcript=state_dict["transcript"],
                 had_pending_interrupt=state_dict["had_pending_interrupt"],
                 llm_turns=state_dict["llm_turns"],
@@ -162,6 +195,10 @@ def main() -> None:
                 for r in bucket["tool_results"]
             ):
                 bucket["tool_results"].append(payload)
+            elif ev_type == "llm_model_used":
+                bucket.setdefault("llm_events", []).append(payload)
+                last_turn_meta["active_model"] = str(payload.get("model", ""))
+                last_turn_meta["using_fallback"] = bool(payload.get("using_fallback", False))
 
     def handle_voice_command(transcript: str) -> str:
         nonlocal open_cassette, pending_cassette_flush, turn_counter
@@ -250,6 +287,13 @@ def main() -> None:
             if updated_state.next and updated_state.tasks and updated_state.tasks[0].interrupts:
                 last_turn_meta["paused_for_approval"] = True
                 payload = updated_state.tasks[0].interrupts[0].value
+                tool_label = str(payload.get("tool", "action"))
+                status_hub.update(
+                    UIState.CONFIRMING,
+                    detail=tool_label,
+                    gmail_dry_run=bool(config.GMAIL_DRY_RUN),
+                    using_fallback=bool(last_turn_meta.get("using_fallback", False)),
+                )
                 return str(payload.get("question", "Please confirm or cancel."))
 
             reply = normalize_message_text(result["messages"][-1].content)
@@ -271,10 +315,11 @@ def main() -> None:
 
     def record_turn_metrics(timing: dict[str, Any]) -> None:
         nonlocal pending_cassette_flush
+        reported_model = last_turn_meta.get("active_model") or f"{llm_provider}/{llm_model}"
         entry = {
             "timestamp_utc": datetime.now(UTC).isoformat(),
             "llm_provider": llm_provider,
-            "router_model": llm_model,
+            "router_model": reported_model,
             **timing,
             **last_turn_meta,
         }
@@ -302,6 +347,45 @@ def main() -> None:
             # Start the next wake session with a clean thread so old topics never leak in.
             thread_config = _new_thread_config()
 
+    def _on_status_change(state: UIState, detail: str) -> None:
+        status_hub.update(
+            state,
+            detail=detail,
+            gmail_dry_run=bool(config.GMAIL_DRY_RUN),
+            using_fallback=bool(last_turn_meta.get("using_fallback", False)),
+        )
+
+    def _handle_tray_pause(is_paused: bool) -> None:
+        if is_paused:
+            pause_event.set()
+            status_hub.update(UIState.PAUSED, detail="Listening paused")
+        else:
+            pause_event.clear()
+            status_hub.update(UIState.IDLE, detail="")
+
+    def _handle_tray_stop() -> None:
+        request_stop()
+        status_hub.update(UIState.STOPPED, detail="Emergency stop")
+
+    def _handle_tray_quit() -> None:
+        shutdown_event.set()
+        request_stop()
+
+    tray: SystemTrayController | None = None
+    pill: StatusPillWindow | None = None
+    if use_tray:
+        tray = SystemTrayController(
+            on_toggle_pause=_handle_tray_pause,
+            on_emergency_stop=_handle_tray_stop,
+            on_quit=_handle_tray_quit,
+        )
+        status_hub.subscribe(tray.on_status_update)
+        tray.start()
+    if use_pill:
+        pill = StatusPillWindow()
+        status_hub.subscribe(pill.on_status_update)
+        pill.start()
+
     stop_hotkey = GlobalStopHotkey()
     register_stop_callback(sd.stop)
     stop_hotkey.start()
@@ -310,6 +394,9 @@ def main() -> None:
         on_command=handle_voice_command,
         on_session_end=clear_pending_interrupt,
         on_turn_metrics=record_turn_metrics,
+        on_status_change=_on_status_change,
+        pause_event=pause_event,
+        shutdown_event=shutdown_event,
     )
 
     print(
@@ -325,6 +412,10 @@ def main() -> None:
         stop_hotkey.stop()
         unregister_stop_callback(sd.stop)
         close_browser_session()
+        if pill is not None:
+            pill.close()
+        if tray is not None:
+            tray.stop()
         if mcp_bridge is not None:
             mcp_bridge.close()
         checkpoint_conn.close()

@@ -48,6 +48,11 @@ CONFIRM_TIMEOUT = 20.0         # seconds to confirm/cancel protected actions
 DUCK_VOLUME_LEVEL = 0.15       # 15% background volume on wake
 MAX_RECORDING_SECONDS = 30.0   # Hard cap to prevent runaway recordings
 
+# Sentence-pipelined TTS playback
+TTS_PIPELINED = True
+TTS_MIN_CHUNK_CHARS = 24
+TTS_MAX_CHUNK_CHARS = 220
+
 # Paths
 # Directories
 AUDIO_ASSETS_DIR = BASE_DIR / "assets" / "audio"
@@ -103,6 +108,17 @@ CHANNELS = 1
 WAKE_CHUNK_SIZE = 1280  # 80ms at 16 kHz
 MIC_DEVICE_INDEX = 3
 
+# Optional local Ollama fallback router (uses existing OpenAI-compatible LLM_BASE_URL path)
+FALLBACK_LLM_ENABLED = False
+FALLBACK_OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
+FALLBACK_OLLAMA_MODEL = "qwen2.5:7b"
+FALLBACK_LLM_TIMEOUT_SECONDS = 25.0
+GROQ_FAILOVER_COOLDOWN_SECONDS = 60.0
+
+# Optional Windows system tray & non-stealing floating status pill
+UI_TRAY_ENABLED = True
+UI_STATUS_PILL_ENABLED = True
+
 # Wake Word
 # Built-in openWakeWord models: "hey_jarvis", "alexa", "hey_mycroft", "hey_rhasspy"
 # For custom "Hey buddy" / "Hello buddy", drop a trained .onnx file into assets/models/
@@ -142,6 +158,11 @@ class Secrets(BaseSettings):
     llm_temperature: float | None = Field(default=None)
     stt_provider: str | None = Field(default=None)
     stt_model: str | None = Field(default=None)
+
+    # Optional local Ollama fallback overrides (OpenAI-compatible endpoint)
+    fallback_llm_enabled: bool | None = Field(default=None)
+    fallback_ollama_base_url: str | None = Field(default=None)
+    fallback_ollama_model: str | None = Field(default=None)
 
 
 @lru_cache

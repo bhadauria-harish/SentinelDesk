@@ -17,8 +17,13 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from sentineldesk import config
+from sentineldesk.brain.fallback import ResilientToolRouter
 from sentineldesk.brain.prompts import AGENT_SYSTEM_PROMPT
-from sentineldesk.brain.providers import build_chat_model
+from sentineldesk.brain.providers import (
+    build_chat_model,
+    resolve_llm_model,
+    resolve_llm_provider,
+)
 from sentineldesk.brain.state import AgentState
 from sentineldesk.history.db import (
     REDACTED_KEYS,
@@ -309,11 +314,19 @@ def _invoke_llm_safely(llm, messages) -> AIMessage:
 
 
 def _build_llm(tools: list[Any] | None = None):
-    return build_chat_model(
+    active = tools if tools is not None else TOOLS
+    provider = resolve_llm_provider()
+    model = resolve_llm_model(provider, role="router")
+    primary = build_chat_model(
         role="router",
-        tools=tools if tools is not None else TOOLS,
+        tools=active,
         timeout_s=config.ROUTER_TIMEOUT_S,
         max_retries=0,  # Keep retry/backoff centralized in _invoke_llm_safely
+    )
+    return ResilientToolRouter(
+        primary,
+        primary_label=f"{provider}/{model}",
+        tools=active,
     )
 
 
@@ -414,6 +427,14 @@ def build_graph(
             system_content = f"{AGENT_SYSTEM_PROMPT}\n\n{_build_plan_context_prompt(state)}"
 
         response = _invoke_llm_safely(llm, [SystemMessage(content=system_content), *msgs])
+        if hasattr(llm, "last_active_model"):
+            _emit(
+                {
+                    "type": "llm_model_used",
+                    "model": str(llm.last_active_model),
+                    "using_fallback": bool(getattr(llm, "using_fallback", False)),
+                }
+            )
 
         # Plain-text response during an active plan (clarification, refusal, quota fallback)
         # ends the plan cleanly so it cannot leak into the next turn.

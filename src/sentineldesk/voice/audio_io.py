@@ -1,10 +1,15 @@
 import asyncio
+import contextlib
 import io
 import queue
+import re
 import tempfile
+import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import edge_tts
 import numpy as np
@@ -15,6 +20,166 @@ from silero_vad import load_silero_vad
 
 from sentineldesk import config
 from sentineldesk.brain.providers import create_stt_client
+from sentineldesk.safety.emergency_stop import is_stop_requested
+
+_ABBREVIATIONS = frozenset(
+    {"dr", "mr", "mrs", "ms", "prof", "sr", "jr", "st", "vs", "etc", "e.g", "i.e"}
+)
+_CODE_FENCE_RE = re.compile(r"```[a-zA-Z0-9_-]*")
+_MARKDOWN_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+", re.MULTILINE)
+_MARKDOWN_BULLET_RE = re.compile(r"^\s*[-*+]\s+", re.MULTILINE)
+_BOLD_ITALIC_RE = re.compile(r"\*{1,3}([^*]+)\*{1,3}")
+
+
+def _clean_text_for_tts(text: str) -> str:
+    cleaned = _CODE_FENCE_RE.sub("", str(text or ""))
+    cleaned = cleaned.replace("`", "")
+    cleaned = _MARKDOWN_HEADING_RE.sub("", cleaned)
+    cleaned = _MARKDOWN_BULLET_RE.sub("", cleaned)
+    cleaned = _BOLD_ITALIC_RE.sub(r"\1", cleaned)
+    return cleaned.strip()
+
+
+def _is_protected_period(text: str, dot_index: int) -> bool:
+    """Returns True when a period belongs to a filename, version, decimal, or abbreviation."""
+    prev_ch = text[dot_index - 1] if dot_index > 0 else ""
+    next_ch = text[dot_index + 1] if dot_index + 1 < len(text) else ""
+
+    # Decimals and versions: 3.14, v2.0
+    if prev_ch.isdigit() and next_ch.isdigit():
+        return True
+    # Filenames / extensions: config.py, archive.tar.gz (alnum directly followed by alnum)
+    if prev_ch.isalnum() and next_ch.isalnum():
+        return True
+
+    # Common abbreviations ending at dot_index (e.g., Dr., Mr., e.g., i.e.)
+    start = dot_index - 1
+    while start >= 0 and (text[start].isalpha() or text[start] == "."):
+        start -= 1
+    token = text[start + 1 : dot_index].lower()
+    if token in _ABBREVIATIONS:
+        return True
+    # Single-letter middle/dotted abbreviation (e.g., "U.S.")
+    return len(token) == 1 and token.isalpha() and next_ch.isalpha()
+
+
+def _split_long_clause(chunk: str, max_chars: int) -> list[str]:
+    if len(chunk) <= max_chars:
+        return [chunk]
+
+    parts: list[str] = []
+    remaining = chunk.strip()
+    while len(remaining) > max_chars:
+        window = remaining[:max_chars]
+        split_at = -1
+        for sep in ("; ", ": ", ", "):
+            pos = window.rfind(sep)
+            if pos > split_at:
+                split_at = pos + 1  # Keep punctuation with the left clause
+        if split_at <= 0:
+            space_pos = window.rfind(" ")
+            split_at = space_pos if space_pos > 0 else max_chars
+        left = remaining[:split_at].strip()
+        if left:
+            parts.append(left)
+        remaining = remaining[split_at:].strip()
+
+    if remaining:
+        parts.append(remaining)
+    return parts
+
+
+def split_tts_sentences(
+    text: str,
+    min_chars: int | None = None,
+    max_chars: int | None = None,
+) -> list[str]:
+    """Splits spoken text into natural TTS chunks without breaking filenames, versions, or decimals."""
+    min_len = int(min_chars if min_chars is not None else config.TTS_MIN_CHUNK_CHARS)
+    max_len = int(max_chars if max_chars is not None else config.TTS_MAX_CHUNK_CHARS)
+    cleaned = _clean_text_for_tts(text)
+    if not cleaned:
+        return []
+
+    raw_sentences: list[str] = []
+    buf: list[str] = []
+    length = len(cleaned)
+
+    for idx, ch in enumerate(cleaned):
+        if ch in "\r\n":
+            piece = "".join(buf).strip()
+            if piece:
+                raw_sentences.append(piece)
+            buf.clear()
+            continue
+
+        buf.append(ch)
+        if ch in ".?!":
+            if ch == "." and _is_protected_period(cleaned, idx):
+                continue
+            next_ch = cleaned[idx + 1] if idx + 1 < length else ""
+            if next_ch and not next_ch.isspace() and next_ch not in "\"')]":
+                continue
+            piece = "".join(buf).strip()
+            if piece:
+                raw_sentences.append(piece)
+            buf.clear()
+
+    tail = "".join(buf).strip()
+    if tail:
+        raw_sentences.append(tail)
+
+    # Split overly long sentences at clause boundaries
+    sized: list[str] = []
+    for sentence in raw_sentences:
+        sized.extend(_split_long_clause(sentence, max_len))
+
+    # Merge tiny adjacent fragments so edge-tts isn't hit with micro-requests
+    merged: list[str] = []
+    for piece in sized:
+        if (
+            merged
+            and (len(merged[-1]) < min_len or len(piece) < min_len)
+            and len(merged[-1]) + 1 + len(piece) <= max_len
+        ):
+            merged[-1] = f"{merged[-1]} {piece}"
+        else:
+            merged.append(piece)
+
+    return merged
+
+
+def get_output_sample_rate(fallback_sr: int) -> int:
+    """Returns the default output device's native sample rate, or `fallback_sr` on error."""
+    try:
+        info = sd.query_devices(kind="output")
+        sr = int(info["default_samplerate"])
+        if sr > 0:
+            return sr
+    except (KeyError, TypeError, ValueError, sd.PortAudioError):
+        pass
+    return fallback_sr
+
+
+def resample_audio(data: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray:
+    """Resamples 1D or 2D audio to float32 at `dst_sr` using NumPy linear interpolation."""
+    arr = np.asarray(data, dtype=np.float32)
+    if src_sr <= 0 or dst_sr <= 0 or src_sr == dst_sr or arr.shape[0] == 0:
+        return arr
+
+    src_len = arr.shape[0]
+    dst_len = max(1, round(src_len * dst_sr / src_sr))
+    x_old = np.linspace(0.0, 1.0, src_len, endpoint=False)
+    x_new = np.linspace(0.0, 1.0, dst_len, endpoint=False)
+
+    if arr.ndim == 1:
+        return np.interp(x_new, x_old, arr).astype(np.float32)
+
+    channels = [
+        np.interp(x_new, x_old, arr[:, ch]).astype(np.float32)
+        for ch in range(arr.shape[1])
+    ]
+    return np.column_stack(channels).astype(np.float32)
 
 
 def resolve_input_device(device_index: int | None = config.MIC_DEVICE_INDEX) -> int | None:
@@ -44,11 +209,7 @@ class AudioIO:
         sd.play(data, sr)
         sd.wait()
 
-    def speak(self, text: str) -> None:
-        """Synthesizes text with edge-tts and plays it synchronously."""
-        if not text.strip():
-            return
-
+    def _synthesize_to_audio(self, text: str) -> tuple[np.ndarray, int]:
         async def _synth(out_path: str) -> None:
             communicate = edge_tts.Communicate(text=text, voice=config.TTS_VOICE)
             await communicate.save(out_path)
@@ -58,11 +219,148 @@ class AudioIO:
 
         try:
             asyncio.run(_synth(str(tmp_path)))
-            data, sr = sf.read(tmp_path)
-            sd.play(data, sr)
-            sd.wait()
+            data, sr = sf.read(tmp_path, dtype="float32")
+            return np.asarray(data, dtype=np.float32), int(sr)
         finally:
             tmp_path.unlink(missing_ok=True)
+
+    def _play_audio(self, data: np.ndarray, src_sr: int) -> None:
+        dst_sr = get_output_sample_rate(src_sr)
+        aligned = resample_audio(data, src_sr, dst_sr)
+        sd.play(aligned, dst_sr)
+        sd.wait()
+
+    def speak_pipelined(
+        self,
+        text: str,
+        *,
+        stop_check: Callable[[], bool] | None = None,
+        ducker: Any | None = None,
+        synth_fn: Callable[[str], tuple[np.ndarray, int]] | None = None,
+        play_fn: Callable[[np.ndarray, int], None] | None = None,
+    ) -> float | None:
+        """
+        Synthesizes sentence N+1 while playing sentence N, aligned to output native sample rate.
+        Returns `tts_first_audio_s` (seconds until first chunk starts playing), or None if skipped.
+        """
+        chunks = split_tts_sentences(text)
+        if not chunks:
+            return None
+
+        def _stopped() -> bool:
+            return is_stop_requested() or (stop_check is not None and bool(stop_check()))
+
+        if _stopped():
+            return None
+
+        synthesize = synth_fn or self._synthesize_to_audio
+        play = play_fn or self._play_audio
+        t_start = time.perf_counter()
+        first_audio_s: float | None = None
+
+        ctx = ducker if ducker is not None else contextlib.nullcontext()
+        with ctx:
+            if len(chunks) == 1:
+                audio, sr = synthesize(chunks[0])
+                if _stopped():
+                    sd.stop()
+                    return None
+                first_audio_s = time.perf_counter() - t_start
+                play(audio, sr)
+                return first_audio_s
+
+            abort_event = threading.Event()
+            ready_queue: queue.Queue[tuple[int, np.ndarray | None, int, Exception | None] | None] = (
+                queue.Queue(maxsize=2)
+            )
+
+            def _producer() -> None:
+                try:
+                    for idx, chunk in enumerate(chunks):
+                        if abort_event.is_set() or _stopped():
+                            return
+                        try:
+                            audio, sr = synthesize(chunk)
+                            item: tuple[int, np.ndarray | None, int, Exception | None] = (
+                                idx,
+                                audio,
+                                sr,
+                                None,
+                            )
+                        except Exception as exc:  # noqa: BLE001 - forward synth error to consumer
+                            item = (idx, None, 0, exc)
+                        while not abort_event.is_set() and not _stopped():
+                            try:
+                                ready_queue.put(item, timeout=0.05)
+                                break
+                            except queue.Full:
+                                continue
+                        if abort_event.is_set() or _stopped():
+                            return
+                finally:
+                    with contextlib.suppress(queue.Full):
+                        ready_queue.put(None, timeout=0.1)
+
+            worker = threading.Thread(target=_producer, name="sentineldesk-tts-prefetch", daemon=True)
+            worker.start()
+
+            try:
+                while True:
+                    if _stopped():
+                        abort_event.set()
+                        sd.stop()
+                        break
+
+                    try:
+                        item = ready_queue.get(timeout=0.1)
+                    except queue.Empty:
+                        if not worker.is_alive():
+                            break
+                        continue
+
+                    if item is None:
+                        break
+
+                    _, audio, sr, err = item
+                    if err is not None:
+                        raise err
+                    if _stopped():
+                        abort_event.set()
+                        sd.stop()
+                        break
+
+                    if first_audio_s is None:
+                        first_audio_s = time.perf_counter() - t_start
+                    play(audio, sr)  # type: ignore[arg-type]
+
+                    if _stopped():
+                        abort_event.set()
+                        sd.stop()
+                        break
+            finally:
+                abort_event.set()
+                while not ready_queue.empty():
+                    with contextlib.suppress(queue.Empty):
+                        ready_queue.get_nowait()
+                worker.join(timeout=2.0)
+
+        return first_audio_s
+
+    def speak(self, text: str) -> float | None:
+        """Synthesizes text with edge-tts and plays it (pipelined when TTS_PIPELINED is True)."""
+        if not text.strip():
+            return None
+        if getattr(config, "TTS_PIPELINED", True):
+            return self.speak_pipelined(text)
+
+        t_start = time.perf_counter()
+        audio, sr = self._synthesize_to_audio(text)
+        if is_stop_requested():
+            sd.stop()
+            return None
+        first_audio_s = time.perf_counter() - t_start
+        self._play_audio(audio, sr)
+        return first_audio_s
 
     def record_speech(self, timeout_seconds: float) -> bytes | None:
         """

@@ -142,14 +142,15 @@ class MCPBridge:
             raise RuntimeError("Failed to start MCP asyncio event loop thread.")
         return self._loop
 
-    def _run_coro(self, coro: Any) -> Any:
+    def _run_coro(self, coro: Any, *, timeout: float | None = None) -> Any:
+        limit = self._timeout if timeout is None else timeout
         loop = self._ensure_loop()
         future = asyncio.run_coroutine_threadsafe(coro, loop)
         try:
-            return future.result(timeout=self._timeout)
+            return future.result(timeout=limit)
         except concurrent.futures.TimeoutError as exc:
             future.cancel()
-            raise TimeoutError(f"MCP operation timed out after {self._timeout}s") from exc
+            raise TimeoutError(f"MCP operation timed out after {limit}s") from exc
 
     def _wrap_async_tool(self, async_tool: BaseTool) -> StructuredTool:
         full_name = str(async_tool.name)
@@ -189,7 +190,10 @@ class MCPBridge:
 
         for server_name in self.connections:
             try:
-                server_tools = self._run_coro(self._client.get_tools(server_name=server_name))
+                server_tools = self._run_coro(
+                    self._client.get_tools(server_name=server_name),
+                    timeout=max(self._timeout, 5.0),
+                )
                 raw_tools.extend(server_tools)
             except Exception as exc:  # noqa: BLE001 - isolate failing servers
                 err_msg = _format_exc_chain(exc)

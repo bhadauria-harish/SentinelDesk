@@ -305,6 +305,18 @@ Connect external Model Context Protocol (MCP) servers (`stdio`, `http`, or `sse`
 uv run sentineldesk
 ```
 
+Useful CLI flags:
+- `--no-tray` — disable the Windows system tray icon (`Pause`/`Resume`, `Emergency Stop`, `Gmail Dry-Run` toggle, `Open Logs Folder`, `Quit`).
+- `--no-pill` — disable the non-focus-stealing bottom-right floating status pill (`WS_EX_NOACTIVATE`).
+- `--headless` — disable both tray icon and status pill.
+
+Optional local Ollama fallback (reuses the OpenAI-compatible `LLM_BASE_URL` layer, requires `uv sync --extra openai`):
+```dotenv
+FALLBACK_LLM_ENABLED=true
+FALLBACK_OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
+FALLBACK_OLLAMA_MODEL=qwen2.5:7b
+```
+
 Say your configured wake word (currently **`"Hey Jarvis"`**—built-in), wait for *"Yes sir, how can I help you"*, and speak your command. Press **`Ctrl+Alt+X`** at any moment to trigger the emergency stop.
 
 > [!NOTE]
