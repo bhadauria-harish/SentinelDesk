@@ -100,6 +100,20 @@ SESSION_NEW_ON_STARTUP = True
 SESSION_TITLE_MAX_CHARS = 60
 SESSION_LIST_DEFAULT_LIMIT = 15
 
+# Multi-agent specialist orchestra (Supervisor -> system/web/comms/dev/direct/multi)
+MULTI_AGENT_ENABLED = True
+SUPERVISOR_MAX_TOKENS = 24
+GRAPH_MAX_TOOL_ROUNDS = 6
+GRAPH_RECURSION_LIMIT = 20
+MCP_SERVER_DOMAINS: dict[str, str] = {
+    "github": "dev",
+    "git": "dev",
+    "calendar": "comms",
+    "gmail": "comms",
+    "slack": "comms",
+    "browser": "web",
+}
+
 # Deterministic replay cassettes (gitignored under data/)
 CASSETTES_DIR = DATA_DIR / "cassettes"
 RECORD_CASSETTES = True

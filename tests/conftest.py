@@ -61,6 +61,7 @@ def _block_live_external_services(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "UI_TRAY_ENABLED", False, raising=False)
     monkeypatch.setattr(config, "UI_STATUS_PILL_ENABLED", False, raising=False)
     monkeypatch.setattr(config, "BARGE_IN_ENABLED", False, raising=False)
+    monkeypatch.setattr(config, "MULTI_AGENT_ENABLED", False, raising=False)
     monkeypatch.setattr(config, "HISTORY_DB_PATH", tmp_path / "isolated_history.db", raising=False)
     monkeypatch.setattr(config, "CHECKPOINTS_DB", tmp_path / "isolated_checkpoints.db", raising=False)
     monkeypatch.setattr(MCPBridge, "connect", _blocked_mcp_connect)

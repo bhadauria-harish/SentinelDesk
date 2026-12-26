@@ -24,7 +24,13 @@ from sentineldesk.brain.providers import (
     resolve_llm_model,
     resolve_llm_provider,
 )
+from sentineldesk.brain.specialists import (
+    SPECIALIST_DOMAINS,
+    get_specialist_prompt,
+    partition_tools_by_domain,
+)
 from sentineldesk.brain.state import AgentState
+from sentineldesk.brain.supervisor import route_to_domain
 from sentineldesk.context.workstation import (
     capture_workstation_context,
     format_workstation_context,
@@ -389,11 +395,20 @@ def create_sqlite_checkpointer(
     return checkpointer, conn
 
 
+def _call_build_llm(tools: list[Any] | None = None):
+    try:
+        return _build_llm(tools)
+    except TypeError:
+        return _build_llm()
+
+
 def build_graph(
     history_db: ActionHistoryDB | None = None,
     checkpointer: Any | None = None,
     on_event: Callable[[dict[str, Any]], None] | None = None,
     extra_tools: list[Any] | None = None,
+    multi_agent: bool | None = None,
+    supervisor_llm: Any | None = None,
 ):
     db = history_db or ActionHistoryDB()
     active_tools = list(TOOLS)
@@ -409,17 +424,155 @@ def build_graph(
         active_tools.append(extra)
         active_tool_map[extra_name] = extra
 
-    if extra_tools:
-        try:
-            llm = _build_llm(active_tools)
-        except TypeError:
-            llm = _build_llm()
+    use_multi_agent = (
+        bool(multi_agent)
+        if multi_agent is not None
+        else bool(getattr(config, "MULTI_AGENT_ENABLED", False))
+    )
+
+    domain_tools = partition_tools_by_domain(active_tools)
+    domain_tool_names: dict[str, set[str]] = {
+        domain: {str(t.name) for t in tools} for domain, tools in domain_tools.items()
+    }
+
+    if use_multi_agent:
+        domain_llms: dict[str, Any] = {
+            domain: _call_build_llm(domain_tools[domain])
+            for domain in (*SPECIALIST_DOMAINS, "direct", "multi")
+        }
+        classifier_llm = (
+            supervisor_llm if supervisor_llm is not None else _call_build_llm([])
+        )
+        llm = domain_llms["multi"]
     else:
-        llm = _build_llm()
+        if extra_tools:
+            llm = _call_build_llm(active_tools)
+        else:
+            llm = _build_llm()
+        domain_llms = {}
+        classifier_llm = None
 
     def _emit(event: dict[str, Any]) -> None:
         if on_event is not None:
             on_event(event)
+
+    def _append_ws_context(base_prompt: str, msgs: list[Any]) -> str:
+        if getattr(config, "WORKSTATION_CONTEXT_ENABLED", True):
+            last_tool, last_target = _extract_last_tool_info(msgs)
+            ws_block = format_workstation_context(
+                capture_workstation_context(last_tool=last_tool, last_target=last_target)
+            )
+            if ws_block:
+                return f"{base_prompt}\n\n{ws_block}"
+        return base_prompt
+
+    def _run_model(target_llm: Any, system_content: str, msgs: list[Any]) -> AIMessage:
+        response = _invoke_llm_safely(target_llm, [SystemMessage(content=system_content), *msgs])
+        if hasattr(target_llm, "last_active_model"):
+            _emit(
+                {
+                    "type": "llm_model_used",
+                    "model": str(target_llm.last_active_model),
+                    "using_fallback": bool(getattr(target_llm, "using_fallback", False)),
+                }
+            )
+        return response
+
+    def supervisor_router_node(state: AgentState) -> dict[str, Any]:
+        if is_stop_requested():
+            return {
+                "active_specialist": "direct",
+                "route_reason": "emergency_stop",
+                "tool_rounds": 0,
+                **_empty_plan_state(),
+            }
+
+        msgs = state["messages"]
+        transcript = _latest_human_text(msgs)
+        ws_ctx = None
+        if getattr(config, "WORKSTATION_CONTEXT_ENABLED", True):
+            last_tool, last_target = _extract_last_tool_info(msgs)
+            ws_ctx = capture_workstation_context(last_tool=last_tool, last_target=last_target)
+
+        t0 = time.perf_counter()
+        domain, reason = route_to_domain(
+            transcript,
+            workstation_context=ws_ctx,
+            recent_messages=msgs[:-1],
+            llm_classifier=classifier_llm,
+        )
+        supervisor_s = time.perf_counter() - t0
+        _emit(
+            {
+                "type": "route_selected",
+                "active_specialist": domain,
+                "route_reason": reason,
+                "supervisor_s": round(supervisor_s, 3),
+            }
+        )
+
+        update: dict[str, Any] = {
+            "active_specialist": domain,
+            "route_reason": reason,
+            "tool_rounds": 0,
+        }
+        if msgs and isinstance(msgs[-1], HumanMessage) and state.get("plan"):
+            update.update(_empty_plan_state())
+        return update
+
+    def direct_response_node(state: AgentState) -> dict[str, Any]:
+        if is_stop_requested():
+            return {
+                "messages": [
+                    AIMessage(content="Emergency stop triggered. I cancelled the remaining actions.")
+                ]
+            }
+        msgs = state["messages"]
+        system_content = _append_ws_context(get_specialist_prompt("direct"), msgs)
+        response = _run_model(domain_llms["direct"], system_content, msgs)
+        return {"messages": [response]}
+
+    def specialist_node(state: AgentState) -> dict[str, Any]:
+        msgs = state["messages"]
+        if is_stop_requested():
+            return {
+                "messages": [
+                    AIMessage(content="Emergency stop triggered. I cancelled the remaining actions.")
+                ],
+                **_empty_plan_state(),
+            }
+        domain = str(state.get("active_specialist") or "system")
+        if domain not in SPECIALIST_DOMAINS:
+            domain = "system"
+        system_content = _append_ws_context(get_specialist_prompt(domain), msgs)
+        response = _run_model(domain_llms[domain], system_content, msgs)
+        return {"messages": [response]}
+
+    def planner_specialist_node(state: AgentState) -> dict[str, Any]:
+        msgs = state["messages"]
+        state_update: dict[str, Any] = {}
+        if is_stop_requested():
+            return {
+                "messages": [
+                    AIMessage(content="Emergency stop triggered. I cancelled the remaining actions.")
+                ],
+                **_empty_plan_state(),
+            }
+        if msgs and isinstance(msgs[-1], HumanMessage) and state.get("plan"):
+            state_update.update(_empty_plan_state())
+            active_plan = False
+        else:
+            active_plan = _is_plan_active(state)
+
+        base_prompt = get_specialist_prompt("multi")
+        if active_plan:
+            base_prompt = f"{base_prompt}\n\n{_build_plan_context_prompt(state)}"
+        system_content = _append_ws_context(base_prompt, msgs)
+        response = _run_model(domain_llms["multi"], system_content, msgs)
+        if active_plan and not getattr(response, "tool_calls", None):
+            state_update.update(_empty_plan_state())
+        state_update["messages"] = [response]
+        return state_update
 
     def agent_node(state: AgentState) -> dict[str, Any]:
         msgs = state["messages"]
@@ -668,6 +821,57 @@ def build_graph(
                         tool_call_id=call_id,
                     )
                 )
+                continue
+
+            # 0. Cross-domain scope enforcement (defense-in-depth in multi-agent mode)
+            active_spec = str(state.get("active_specialist") or "")
+            if (
+                use_multi_agent
+                and active_spec in SPECIALIST_DOMAINS
+                and name not in domain_tool_names[active_spec]
+            ):
+                deny_reason = (
+                    f"Tool '{name}' is outside the '{active_spec}' specialist scope."
+                )
+                exec_id = db.create_execution(
+                    tool_name=name,
+                    args=args,
+                    permission_level="BLOCKED",
+                    execution_id=call_id,
+                )
+                existing = db.get_execution(exec_id)
+                if existing and ExecutionStatus(existing["status"]) == ExecutionStatus.PENDING:
+                    db.transition(
+                        exec_id,
+                        ExecutionStatus.FAILED,
+                        approval_result="blocked",
+                        error_code="DENIED",
+                        details=deny_reason,
+                    )
+                _emit(
+                    {
+                        "type": "policy_decision",
+                        "tool_call_id": call_id,
+                        "tool_name": name,
+                        "level": "BLOCKED",
+                        "allowed": False,
+                        "requires_confirmation": False,
+                        "reason": deny_reason,
+                    }
+                )
+                msg_text = f"Blocked by policy: {deny_reason}"
+                _emit(
+                    {
+                        "type": "tool_result",
+                        "tool_call_id": call_id,
+                        "tool_name": name,
+                        "status": "BLOCKED",
+                        "output": msg_text,
+                    }
+                )
+                saw_failed_or_denied = True
+                batch_outputs.append(msg_text)
+                tool_messages.append(ToolMessage(content=msg_text, tool_call_id=call_id))
                 continue
 
             # 1. Policy check (default-deny + argument escalation)
@@ -1012,6 +1216,21 @@ def build_graph(
                 ]
             }
 
+        next_tool_rounds = int(state.get("tool_rounds") or 0) + 1
+        max_graph_rounds = int(getattr(config, "GRAPH_MAX_TOOL_ROUNDS", 6))
+
+        if use_multi_agent and next_tool_rounds >= max_graph_rounds:
+            return {
+                "messages": [
+                    *tool_messages,
+                    AIMessage(
+                        content="I stopped after reaching the maximum tool rounds for this turn."
+                    ),
+                ],
+                "tool_rounds": next_tool_rounds,
+                **_empty_plan_state(),
+            }
+
         if _tool_rounds_in_current_turn(state["messages"]) >= max_rounds:
             return {
                 "messages": [
@@ -1019,29 +1238,69 @@ def build_graph(
                     AIMessage(
                         content="I stopped after a few tool attempts without finishing. Could you rephrase what you need?"
                     ),
-                ]
+                ],
+                "tool_rounds": next_tool_rounds,
             }
 
-        return {"messages": tool_messages}
+        return {"messages": tool_messages, "tool_rounds": next_tool_rounds}
 
     def should_continue(state: AgentState) -> str:
         last_message = state["messages"][-1]
         if getattr(last_message, "tool_calls", None):
+            if use_multi_agent:
+                max_graph_rounds = int(getattr(config, "GRAPH_MAX_TOOL_ROUNDS", 6))
+                if int(state.get("tool_rounds") or 0) >= max_graph_rounds:
+                    return END
             return "tools"
         return END
+
+    def route_from_supervisor(state: AgentState) -> str:
+        domain = str(state.get("active_specialist") or "multi")
+        if domain == "direct":
+            return "direct"
+        if domain in SPECIALIST_DOMAINS:
+            return "specialist"
+        return "planner"
 
     def after_tools(state: AgentState) -> str:
         last_message = state["messages"][-1]
         if isinstance(last_message, AIMessage) and not getattr(last_message, "tool_calls", None):
             return END
+        if use_multi_agent:
+            domain = str(state.get("active_specialist") or "multi")
+            if domain in SPECIALIST_DOMAINS:
+                return "specialist"
+            return "planner"
         return "agent"
 
     builder = StateGraph(AgentState)
-    builder.add_node("agent", agent_node)
-    builder.add_node("tools", tool_executor_node)
+    if use_multi_agent:
+        builder.add_node("supervisor", supervisor_router_node)
+        builder.add_node("direct", direct_response_node)
+        builder.add_node("specialist", specialist_node)
+        builder.add_node("planner", planner_specialist_node)
+        builder.add_node("tools", tool_executor_node)
 
-    builder.add_edge(START, "agent")
-    builder.add_conditional_edges("agent", should_continue, {"tools": "tools", END: END})
-    builder.add_conditional_edges("tools", after_tools, {"agent": "agent", END: END})
+        builder.add_edge(START, "supervisor")
+        builder.add_conditional_edges(
+            "supervisor",
+            route_from_supervisor,
+            {"direct": "direct", "specialist": "specialist", "planner": "planner"},
+        )
+        builder.add_edge("direct", END)
+        builder.add_conditional_edges("specialist", should_continue, {"tools": "tools", END: END})
+        builder.add_conditional_edges("planner", should_continue, {"tools": "tools", END: END})
+        builder.add_conditional_edges(
+            "tools",
+            after_tools,
+            {"specialist": "specialist", "planner": "planner", END: END},
+        )
+    else:
+        builder.add_node("agent", agent_node)
+        builder.add_node("tools", tool_executor_node)
+
+        builder.add_edge(START, "agent")
+        builder.add_conditional_edges("agent", should_continue, {"tools": "tools", END: END})
+        builder.add_conditional_edges("tools", after_tools, {"agent": "agent", END: END})
 
     return builder.compile(checkpointer=checkpointer if checkpointer is not None else MemorySaver())

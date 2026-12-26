@@ -163,14 +163,20 @@ def main(argv: list[str] | None = None) -> None:
     )
     initial_session, _ = session_manager.ensure_active_session()
     active_session: SessionRecord = initial_session
-    thread_config = {"configurable": {"thread_id": active_session.thread_id}}
+    thread_config: dict[str, Any] = {
+        "configurable": {"thread_id": active_session.thread_id},
+        "recursion_limit": config.GRAPH_RECURSION_LIMIT,
+    }
     last_turn_meta: dict[str, Any] = {}
     pending_cassette_flush: dict[str, Any] | None = None
 
     def _sync_thread(rec: SessionRecord) -> None:
         nonlocal active_session, thread_config
         active_session = rec
-        thread_config = {"configurable": {"thread_id": rec.thread_id}}
+        thread_config = {
+            "configurable": {"thread_id": rec.thread_id},
+            "recursion_limit": config.GRAPH_RECURSION_LIMIT,
+        }
         status_hub.update(session_id=rec.thread_id, session_title=rec.title)
 
     status_hub.update(session_id=active_session.thread_id, session_title=active_session.title)
@@ -215,6 +221,10 @@ def main(argv: list[str] | None = None) -> None:
                 bucket.setdefault("llm_events", []).append(payload)
                 last_turn_meta["active_model"] = str(payload.get("model", ""))
                 last_turn_meta["using_fallback"] = bool(payload.get("using_fallback", False))
+            elif ev_type == "route_selected":
+                last_turn_meta["active_specialist"] = str(payload.get("active_specialist", ""))
+                last_turn_meta["route_reason"] = str(payload.get("route_reason", ""))
+                last_turn_meta["supervisor_s"] = float(payload.get("supervisor_s", 0.0))
 
     def handle_voice_command(transcript: str) -> str:
         nonlocal open_cassette, pending_cassette_flush, turn_counter
@@ -323,7 +333,11 @@ def main(argv: list[str] | None = None) -> None:
 
             reply = normalize_message_text(result["messages"][-1].content)
             if not resuming_interrupt:
-                updated_rec = session_manager.record_turn(active_session.thread_id, transcript)
+                updated_rec = session_manager.record_turn(
+                    active_session.thread_id,
+                    transcript,
+                    domain=str(last_turn_meta.get("active_specialist", "")),
+                )
                 _sync_thread(updated_rec)
             if open_cassette is not None:
                 open_cassette["final_response"] = reply

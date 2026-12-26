@@ -223,6 +223,7 @@ def replay_turn(cassette: dict[str, Any], *, mode: str = "offline") -> TurnRepla
             checkpointer=MemorySaver(),
             on_event=events.append,
             extra_tools=extra_stub_tools or None,
+            multi_agent=False if mode == "offline" and not cassette.get("active_specialist") else None,
         )
         thread = {"configurable": {"thread_id": f"replay-{cassette.get('cassette_id', 'turn')}"}}
 

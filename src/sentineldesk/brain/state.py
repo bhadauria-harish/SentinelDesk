@@ -13,3 +13,6 @@ class AgentState(TypedDict, total=False):
     current_step_idx: int
     step_results: list[str]
     replan_count: int
+    active_specialist: str
+    route_reason: str
+    tool_rounds: int
