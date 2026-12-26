@@ -1,5 +1,7 @@
 import argparse
 import json
+import signal
+import sys
 import threading
 import uuid
 from datetime import UTC, datetime
@@ -34,6 +36,7 @@ from sentineldesk.tools.browser_tools import close_browser_session
 from sentineldesk.ui.state import StatusHub, UIState
 from sentineldesk.ui.status_pill import StatusPillWindow
 from sentineldesk.ui.tray import SystemTrayController
+from sentineldesk.voice.speech_formatter import format_for_speech
 from sentineldesk.voice.state_machine import VoiceStateMachine
 
 
@@ -71,11 +74,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description="SentinelDesk — voice-first, policy-enforced Windows desktop agent.",
     )
     parser.add_argument("--no-tray", action="store_true", help="Disable the Windows system tray icon.")
-    parser.add_argument("--no-pill", action="store_true", help="Disable the floating status pill.")
+    parser.add_argument(
+        "--no-island",
+        action="store_true",
+        help="Disable the PySide6 Dynamic Island UI (falls back to legacy status pill unless --no-pill).",
+    )
+    parser.add_argument(
+        "--no-pill",
+        action="store_true",
+        help="Disable the legacy floating status pill.",
+    )
     parser.add_argument(
         "--headless",
         action="store_true",
-        help="Disable both the system tray icon and floating status pill.",
+        help="Disable the system tray icon, Dynamic Island, and legacy status pill.",
     )
     return parser.parse_args(argv)
 
@@ -83,7 +95,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> None:
     cli_args = parse_args(argv)
     use_tray = bool(config.UI_TRAY_ENABLED) and not cli_args.no_tray and not cli_args.headless
-    use_pill = bool(config.UI_STATUS_PILL_ENABLED) and not cli_args.no_pill and not cli_args.headless
+    use_island = (
+        bool(getattr(config, "UI_ISLAND_ENABLED", True))
+        and not cli_args.no_island
+        and not cli_args.headless
+    )
+    use_pill = (
+        (not use_island)
+        and bool(config.UI_STATUS_PILL_ENABLED)
+        and not cli_args.no_pill
+        and not cli_args.headless
+    )
 
     db = ActionHistoryDB()
     db.recover_after_crash()
@@ -222,9 +244,11 @@ def main(argv: list[str] | None = None) -> None:
                 last_turn_meta["active_model"] = str(payload.get("model", ""))
                 last_turn_meta["using_fallback"] = bool(payload.get("using_fallback", False))
             elif ev_type == "route_selected":
-                last_turn_meta["active_specialist"] = str(payload.get("active_specialist", ""))
+                specialist = str(payload.get("active_specialist", ""))
+                last_turn_meta["active_specialist"] = specialist
                 last_turn_meta["route_reason"] = str(payload.get("route_reason", ""))
                 last_turn_meta["supervisor_s"] = float(payload.get("supervisor_s", 0.0))
+                status_hub.update(specialist=specialist)
 
     def handle_voice_command(transcript: str) -> str:
         nonlocal open_cassette, pending_cassette_flush, turn_counter
@@ -323,13 +347,21 @@ def main(argv: list[str] | None = None) -> None:
                 last_turn_meta["paused_for_approval"] = True
                 payload = updated_state.tasks[0].interrupts[0].value
                 tool_label = str(payload.get("tool", "action"))
+                raw_question = str(payload.get("question", "Please confirm or cancel."))
+                sanitized_question = (
+                    format_for_speech(raw_question, is_confirmation=True)
+                    if getattr(config, "SPEECH_SANITIZER_ENABLED", True)
+                    else raw_question
+                )
                 status_hub.update(
                     UIState.CONFIRMING,
                     detail=tool_label,
+                    confirmation_prompt=sanitized_question,
+                    specialist=str(last_turn_meta.get("active_specialist", "")),
                     gmail_dry_run=bool(config.GMAIL_DRY_RUN),
                     using_fallback=bool(last_turn_meta.get("using_fallback", False)),
                 )
-                return str(payload.get("question", "Please confirm or cancel."))
+                return raw_question
 
             reply = normalize_message_text(result["messages"][-1].content)
             if not resuming_interrupt:
@@ -396,12 +428,23 @@ def main(argv: list[str] | None = None) -> None:
         status_hub.update(UIState.IDLE, detail="New session")
 
     def _on_status_change(state: UIState, detail: str) -> None:
+        specialist = (
+            ""
+            if state in {UIState.IDLE, UIState.PAUSED, UIState.STOPPED}
+            else str(last_turn_meta.get("active_specialist", ""))
+        )
+        confirm_prompt = None if state == UIState.CONFIRMING else ""
         status_hub.update(
             state,
             detail=detail,
+            specialist=specialist,
+            confirmation_prompt=confirm_prompt,
             gmail_dry_run=bool(config.GMAIL_DRY_RUN),
             using_fallback=bool(last_turn_meta.get("using_fallback", False)),
         )
+
+    def _on_speaking_change(is_speaking: bool) -> None:
+        status_hub.update(speaking=is_speaking)
 
     def _handle_tray_pause(is_paused: bool) -> None:
         if is_paused:
@@ -421,6 +464,30 @@ def main(argv: list[str] | None = None) -> None:
 
     tray: SystemTrayController | None = None
     pill: StatusPillWindow | None = None
+    island: Any | None = None
+    qt_app: Any | None = None
+    qt_timer_cls: Any | None = None
+
+    if use_island:
+        try:
+            from PySide6.QtCore import QTimer
+            from PySide6.QtWidgets import QApplication
+
+            from sentineldesk.ui.dynamic_island import DynamicIslandController
+
+            qt_app = QApplication.instance() or QApplication(sys.argv)
+            qt_app.setQuitOnLastWindowClosed(False)
+            qt_timer_cls = QTimer
+        except Exception as exc:  # noqa: BLE001 - graceful fallback when PySide6 unavailable
+            print(f"[warn] Dynamic Island unavailable ({type(exc).__name__}): {exc}")
+            use_island = False
+            qt_app = None
+            use_pill = (
+                bool(config.UI_STATUS_PILL_ENABLED)
+                and not cli_args.no_pill
+                and not cli_args.headless
+            )
+
     if use_tray:
         tray = SystemTrayController(
             on_toggle_pause=_handle_tray_pause,
@@ -430,10 +497,6 @@ def main(argv: list[str] | None = None) -> None:
         )
         status_hub.subscribe(tray.on_status_update)
         tray.start()
-    if use_pill:
-        pill = StatusPillWindow()
-        status_hub.subscribe(pill.on_status_update)
-        pill.start()
 
     stop_hotkey = GlobalStopHotkey()
     register_stop_callback(sd.stop)
@@ -448,23 +511,94 @@ def main(argv: list[str] | None = None) -> None:
         session_manager=session_manager,
         on_cancel_pending=cancel_pending_only,
         on_thread_change=_sync_thread,
+        on_emergency_stop=_handle_tray_stop,
+        on_speaking_change=_on_speaking_change,
         pause_event=pause_event,
         shutdown_event=shutdown_event,
     )
+
+    if use_island and qt_app is not None and qt_timer_cls is not None:
+        try:
+            island = DynamicIslandController(
+                on_listen=vm.trigger_manual_listen,
+                on_stop=vm.trigger_ui_stop,
+                on_toggle_pause=_handle_tray_pause,
+                on_confirm=lambda: vm.submit_ui_confirmation("confirm"),
+                on_cancel=lambda: vm.submit_ui_confirmation("cancel"),
+                on_new_session=vm.start_new_session_from_ui,
+                on_select_session=vm.switch_session_from_ui,
+                list_sessions_fn=lambda: session_manager.list_sessions(
+                    limit=8,
+                    include_archived=False,
+                ),
+            )
+            vm._on_audio_level = island.on_audio_level
+            status_hub.subscribe(island.on_status_update)
+            island.on_status_update(status_hub.snapshot)
+            island.start()
+        except Exception as exc:  # noqa: BLE001 - graceful fallback to Tkinter pill
+            print(f"[warn] Dynamic Island init failed ({type(exc).__name__}): {exc}")
+            island = None
+            use_island = False
+            use_pill = (
+                bool(config.UI_STATUS_PILL_ENABLED)
+                and not cli_args.no_pill
+                and not cli_args.headless
+            )
+
+    if use_pill:
+        pill = StatusPillWindow()
+        status_hub.subscribe(pill.on_status_update)
+        pill.start()
 
     print(
         f"[{config.APP_NAME}] Starting voice agent "
         f"(llm: {llm_provider}/{llm_model}, wake word: '{config.WAKE_WORD}')..."
     )
+    voice_thread: threading.Thread | None = None
+    prev_sigint = signal.getsignal(signal.SIGINT)
     try:
-        vm.run_forever()
+        if use_island and island is not None and qt_app is not None and qt_timer_cls is not None:
+            def _handle_sigint(_signum: int, _frame: Any) -> None:
+                print("\n[info] Shutting down voice agent...")
+                shutdown_event.set()
+                request_stop()
+
+            signal.signal(signal.SIGINT, _handle_sigint)
+            voice_thread = threading.Thread(
+                target=vm.run_forever,
+                name="sentineldesk-voice-loop",
+                daemon=True,
+            )
+            voice_thread.start()
+
+            heartbeat = qt_timer_cls()
+            heartbeat.setInterval(150)
+
+            def _check_shutdown() -> None:
+                if shutdown_event.is_set() or (voice_thread is not None and not voice_thread.is_alive()):
+                    heartbeat.stop()
+                    qt_app.quit()
+
+            heartbeat.timeout.connect(_check_shutdown)
+            heartbeat.start()
+            qt_app.exec()
+        else:
+            vm.run_forever()
     except KeyboardInterrupt:
         print("\n[info] Shutting down voice agent...")
     finally:
+        signal.signal(signal.SIGINT, prev_sigint)
+        shutdown_event.set()
+        request_stop()
+        if voice_thread is not None and voice_thread.is_alive():
+            voice_thread.join(timeout=3.0)
         clear_pending_interrupt()
         stop_hotkey.stop()
         unregister_stop_callback(sd.stop)
         close_browser_session()
+        if island is not None:
+            island.close()
         if pill is not None:
             pill.close()
         if tray is not None:

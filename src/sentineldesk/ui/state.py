@@ -31,6 +31,10 @@ class UIStatusSnapshot:
     using_fallback: bool = False
     session_id: str = ""
     session_title: str = ""
+    specialist: str = ""
+    confirmation_prompt: str = ""
+    audio_level: float = 0.0
+    speaking: bool = False
 
 
 StatusObserver = Callable[[UIStatusSnapshot], None]
@@ -68,6 +72,10 @@ class StatusHub:
         using_fallback: bool | None = None,
         session_id: str | None = None,
         session_title: str | None = None,
+        specialist: str | None = None,
+        confirmation_prompt: str | None = None,
+        audio_level: float | None = None,
+        speaking: bool | None = None,
     ) -> UIStatusSnapshot:
         with self._lock:
             current = self._snapshot
@@ -84,6 +92,18 @@ class StatusHub:
                 session_title=(
                     session_title if session_title is not None else current.session_title
                 ),
+                specialist=specialist if specialist is not None else current.specialist,
+                confirmation_prompt=(
+                    confirmation_prompt
+                    if confirmation_prompt is not None
+                    else current.confirmation_prompt
+                ),
+                audio_level=(
+                    max(0.0, min(1.0, float(audio_level)))
+                    if audio_level is not None
+                    else current.audio_level
+                ),
+                speaking=speaking if speaking is not None else current.speaking,
             )
             self._snapshot = next_snapshot
             observers = list(self._observers)

@@ -394,7 +394,13 @@ class AudioIO:
         self._play_audio(audio, sr, barge_in_event=barge_in_event)
         return first_audio_s
 
-    def record_speech(self, timeout_seconds: float) -> bytes | None:
+    def record_speech(
+        self,
+        timeout_seconds: float,
+        *,
+        on_audio_level: Callable[[float], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> bytes | None:
         """
         Listens with Silero VAD up to `timeout_seconds`.
         Returns 16 kHz mono WAV bytes if valid speech is detected, else None (zero API cost).
@@ -420,6 +426,9 @@ class AudioIO:
         silence_duration = 0.0
         start_time = time.monotonic()
         recording_start = start_time
+        last_audio_at = start_time
+        last_level_at = 0.0
+        level_interval = 1.0 / max(1, int(getattr(config, "UI_ISLAND_WAVEFORM_FPS", 20)))
 
         with sd.InputStream(
             device=device,
@@ -430,18 +439,34 @@ class AudioIO:
             callback=_callback,
         ):
             while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    return None
+                if is_stop_requested():
+                    return None
                 if not speech_started and (time.monotonic() - start_time) >= timeout_seconds:
                     return None
 
                 try:
-                    chunk = audio_queue.get(timeout=2.0)
+                    chunk = audio_queue.get(timeout=0.1)
+                    last_audio_at = time.monotonic()
                 except queue.Empty as exc:
-                    raise TimeoutError("Microphone stopped delivering audio.") from exc
+                    if (time.monotonic() - last_audio_at) >= 2.0:
+                        raise TimeoutError("Microphone stopped delivering audio.") from exc
+                    continue
 
                 if native_sr != config.SAMPLE_RATE:
                     x_old = np.linspace(0, 1, len(chunk), endpoint=False)
                     x_new = np.linspace(0, 1, config.VAD_CHUNK_SIZE, endpoint=False)
                     chunk = np.interp(x_new, x_old, chunk).astype(np.float32)
+
+                if on_audio_level is not None:
+                    now = time.monotonic()
+                    if (now - last_level_at) >= level_interval:
+                        last_level_at = now
+                        rms = float(np.sqrt(np.mean(chunk * chunk))) if len(chunk) else 0.0
+                        level = max(0.0, min(1.0, rms * 8.0))
+                        with contextlib.suppress(Exception):
+                            on_audio_level(level)
 
                 speech_prob = float(self._vad(torch.from_numpy(chunk), config.SAMPLE_RATE).item())
 
@@ -464,6 +489,10 @@ class AudioIO:
 
                 if speech_started and (time.monotonic() - recording_start) >= config.MAX_RECORDING_SECONDS:
                     break
+
+        if on_audio_level is not None:
+            with contextlib.suppress(Exception):
+                on_audio_level(0.0)
 
         if speech_duration < config.MIN_SPEECH_DURATION:
             return None

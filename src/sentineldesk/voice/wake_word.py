@@ -1,4 +1,6 @@
 import queue
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -32,8 +34,11 @@ class WakeWordListener:
             inference_framework="onnx",
         )
 
-    def wait_for_wake_word(self) -> float:
-        """Blocks until wake word is detected, then closes the mic and returns the score."""
+    def wait_for_wake_word(self, cancel_event: threading.Event | None = None) -> float:
+        """Blocks until wake word is detected (or cancel_event fires), then closes the mic."""
+        if cancel_event is not None and cancel_event.is_set():
+            return 0.0
+
         device = resolve_input_device()
         device_info = sd.query_devices(device, "input")
         native_sr = int(device_info["default_samplerate"])
@@ -46,6 +51,7 @@ class WakeWordListener:
                 print(f"[wake_word] audio status: {status}")
             audio_queue.put(indata[:, 0].copy())
 
+        last_audio_at = time.monotonic()
         with sd.InputStream(
             device=device,
             samplerate=native_sr,
@@ -55,10 +61,16 @@ class WakeWordListener:
             callback=_callback,
         ):
             while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    self._model.reset()
+                    return 0.0
                 try:
-                    chunk = audio_queue.get(timeout=2.0)
+                    chunk = audio_queue.get(timeout=0.1)
+                    last_audio_at = time.monotonic()
                 except queue.Empty as exc:
-                    raise TimeoutError("Microphone stopped delivering audio.") from exc
+                    if (time.monotonic() - last_audio_at) >= 2.0:
+                        raise TimeoutError("Microphone stopped delivering audio.") from exc
+                    continue
 
                 if native_sr != config.SAMPLE_RATE:
                     x_old = np.linspace(0, 1, len(chunk), endpoint=False)

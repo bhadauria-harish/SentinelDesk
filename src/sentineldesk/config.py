@@ -157,9 +157,13 @@ FALLBACK_OLLAMA_MODEL = "qwen2.5:7b"
 FALLBACK_LLM_TIMEOUT_SECONDS = 25.0
 GROQ_FAILOVER_COOLDOWN_SECONDS = 60.0
 
-# Optional Windows system tray & non-stealing floating status pill
+# Optional Windows system tray, Dynamic Island (PySide6), and legacy floating status pill
 UI_TRAY_ENABLED = True
 UI_STATUS_PILL_ENABLED = True
+UI_ISLAND_ENABLED = True
+UI_ISLAND_TOP_MARGIN = 6
+UI_ISLAND_ANIMATION_MS = 220
+UI_ISLAND_WAVEFORM_FPS = 20
 
 # Wake Word
 # Built-in openWakeWord models: "hey_jarvis", "alexa", "hey_mycroft", "hey_rhasspy"

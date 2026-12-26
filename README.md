@@ -34,16 +34,17 @@
 
 ## ✨ Why SentinelDesk?
 
-Most voice assistants either wrap rigid if-else commands or hand unrestricted shell access to an LLM. **SentinelDesk** takes the middle road built for real daily use on Windows:
+Most voice assistants either wrap rigid if-else commands or hand unrestricted shell access to an LLM. **SentinelDesk v2.0** takes the middle road built for real daily use on Windows:
 
 | Principle | How It Is Enforced in Code |
 | :--- | :--- |
-| **Zero-Token Idle Listening** | Local ONNX `openWakeWord` (`hey_jarvis`) + local `Silero VAD` gating. Cloud STT is never called on silence, clicks, or local dismiss words. |
-| **Strict Default-Deny Boundary** | Every tool call passes through `policy/permissions.py`. Undeclared tools, arbitrary shell/PowerShell/Python execution, private IPs, password inputs, and secret files are **hard-blocked in Python**—independent of the LLM. |
+| **Zero-Token Idle Listening + Barge-In** | Local ONNX `openWakeWord` (`hey_jarvis`) + local `Silero VAD` gating, with optional wake-word barge-in and zero-LLM stop phrases (`"stop"`, `"cancel"`). |
+| **Multi-Agent Specialist Orchestra** | Fast Supervisor Router dispatches turns to 4 scoped domain specialists (`system`, `web`, `comms`, `dev`), `direct`, or `multi` planning—shrinking tool ambiguity while keeping unified policy checks. |
+| **Strict Default-Deny Boundary** | Every built-in and MCP tool call passes through `policy/permissions.py`. Undeclared tools, arbitrary shell/PowerShell/Python execution, private IPs, password inputs, and secret files are **hard-blocked in Python**—independent of the LLM. |
 | **Escalation-Only Policy** | Runtime argument, DOM, and workspace inspectors can raise risk (`AUTO` → `APPROVAL` / `DUAL_APPROVAL` → `BLOCKED`), never lower it. |
-| **Crash-Safe SQLite Ledger** | Every action is written to `data/history.db` *before* running, with recursive secret redaction, strict status transitions, replay idempotency on LangGraph resume, and `UNKNOWN` halting on timeouts (never blind-retrying irreversible actions). |
-| **Defense Against Prompt Injection** | External data from Gmail, web pages, and source code/CLIs is wrapped in `<untrusted_email_content>`, `<untrusted_web_content>`, and `<untrusted_code_content>` tags and treated strictly as data. |
-| **Instant Hardware Escape Hatch** | Native Win32 `RegisterHotKey` chord **`Ctrl+Alt+X`** halts active tool turns, stops TTS playback immediately, cancels pending approvals cleanly in SQLite, and clears active multi-step plans. |
+| **Crash-Safe SQLite Ledger & Sessions** | Every action is written to `data/history.db` *before* running, with recursive secret redaction, strict msgpack checkpoints (`data/checkpoints.db`), and isolated SQLite sessions switchable by voice or UI. |
+| **Defense Against Prompt Injection** | External data from Gmail, web pages, code/CLIs, MCP servers, and foreground window context is wrapped in `<untrusted_*>` tags and treated strictly as data. |
+| **Instant Hardware Escape Hatch** | Native Win32 `RegisterHotKey` chord **`Ctrl+Alt+X`** halts active tool turns, stops pipelined TTS immediately, cancels pending approvals cleanly in SQLite, and clears active multi-step plans. |
 
 ---
 
@@ -306,9 +307,18 @@ uv run sentineldesk
 ```
 
 Useful CLI flags:
-- `--no-tray` — disable the Windows system tray icon (`Pause`/`Resume`, `Emergency Stop`, `Gmail Dry-Run` toggle, `Open Logs Folder`, `Quit`).
-- `--no-pill` — disable the non-focus-stealing bottom-right floating status pill (`WS_EX_NOACTIVATE`).
-- `--headless` — disable both tray icon and status pill.
+- `--no-island` — disable the CPU-light `PySide6` top-center Dynamic Island UI (falls back to the legacy Tkinter status pill unless `--no-pill` is also passed).
+- `--no-tray` — disable the Windows system tray icon (`Pause`/`Resume`, `New Session`, `Emergency Stop`, `Gmail Dry-Run` toggle, `Open Logs Folder`, `Quit`).
+- `--no-pill` — disable the legacy non-focus-stealing bottom-right floating status pill (`WS_EX_NOACTIVATE`).
+- `--headless` — disable the system tray icon, Dynamic Island UI, and legacy status pill.
+
+### What's New in `v2.0`
+- **Multi-Agent Specialist Orchestra (`brain/supervisor.py`, `brain/specialists.py`):** 0-ms context fast-paths + compact Supervisor routing into `system`, `web`, `comms`, `dev`, `direct`, or `multi` with per-domain tool isolation.
+- **Dynamic Island UI (`ui/dynamic_island.py`, `ui/island_model.py`):** Frameless, transparent, non-focus-stealing `PySide6` top-center pill (`WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`) with smooth `QPropertyAnimation` morphs, `<= 20 FPS` waveform (stopped when `IDLE`), one-tap `Listen`/`Stop`/`Confirm`/`Cancel`, and a SQLite Session Switcher drawer.
+- **Low-Latency Voice & Sanitized Speech (`voice/audio_io.py`, `voice/speech_formatter.py`, `voice/barge_in.py`):** Sentence-pipelined TTS aligned to output sample rate, clean spoken-vs-display formatting (drops raw URLs, code blocks, and deep paths while preserving confirmation targets), wake-word barge-in, and zero-LLM stop phrases.
+- **Daily-Driver Tools (`tools/fuzzy.py`, `context/workstation.py`, `tools/browser_tools.py`):** `rapidfuzz` app/folder resolution strictly inside allowlists, live `<workstation_context>` metadata, foreground-aware `scroll_active_window`, and indexed `[1]..[N]` browser items with `web_open_item(index)`.
+- **Persistent Sessions (`history/sessions.py`, `voice/session_commands.py`):** Isolated SQLite-tracked LangGraph `thread_id`s with secret-redacted auto-titling, idle rotation, and voice/UI switching (`"new session"`, `"list sessions"`, `"switch to ..."`).
+- **MCP Bridge, Replay & Latency Profiler (`mcp/`, `replay/`):** Default-deny MCP server integration, sanitized turn cassettes, zero-live-call offline replay with policy-regression checks, and `python -m sentineldesk.replay latency` P50/P95 reporting.
 
 Optional local Ollama fallback (reuses the OpenAI-compatible `LLM_BASE_URL` layer, requires `uv sync --extra openai`):
 ```dotenv
@@ -543,9 +553,8 @@ Run the detected CLI (`agy`, `claude`, or `codex`) once interactively in your te
 
 ## 🗺️ Roadmap
 
-- **v1.0 (Current):** Voice loop, 4-tier policy engine, SQLite ledger, hybrid planner, Gmail API, persistent Playwright browser, coding dispatcher + fallback, `Ctrl+Alt+X` emergency stop, 55 tests, 50/50 golden & 20/20 held-out evals.
-- **Next Up:** Switch `Checkpointer` from `MemorySaver` to persistent SQLite, wire `move_file`, optionally promote `ROUTER_MODEL` to `openai/gpt-oss-120b` for unseen edge-case accuracy, and clean up `project_specificationV4.md`.
-- **v1.5 / v2.0 Ideas:** System tray UI with live status & Stop button, true dual-factor (voice + click) confirmation, offline mode (`faster-whisper` + Piper TTS), and screen-reading vision model for logged `vision_gaps.jsonl` tasks.
+- **v2.0 (Current on `v2`):** Multi-agent specialist orchestra, `PySide6` Dynamic Island UI, pipelined TTS & speech sanitizer, wake-word barge-in, fuzzy app/folder resolution, live workstation context & indexed browser control, SQLite sessions & strict msgpack checkpoints, policy-gated MCP bridge, deterministic replay & latency profiler, Windows CI.
+- **Post-v2.0 Ideas:** True dual-factor (voice + hardware/click) confirmation, offline STT/TTS mode (`faster-whisper` + Piper TTS), and screen-reading vision model for logged `vision_gaps.jsonl` tasks.
 
 ---
 
