@@ -395,6 +395,7 @@ def main(argv: list[str] | None = None) -> None:
         on_session_end=clear_pending_interrupt,
         on_turn_metrics=record_turn_metrics,
         on_status_change=_on_status_change,
+        is_confirmation_fn=lambda: bool(last_turn_meta.get("paused_for_approval", False)),
         pause_event=pause_event,
         shutdown_event=shutdown_event,
     )

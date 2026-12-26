@@ -8,6 +8,7 @@ from sentineldesk import config
 from sentineldesk.ui.state import UIState, UIStatusSnapshot
 from sentineldesk.voice.audio_io import AudioIO
 from sentineldesk.voice.ducking import AudioDucker
+from sentineldesk.voice.speech_formatter import format_for_speech
 from sentineldesk.voice.wake_word import WakeWordListener
 
 
@@ -29,6 +30,7 @@ class VoiceStateMachine:
         on_session_end: Callable[[], None] | None = None,
         on_turn_metrics: Callable[[dict[str, Any]], None] | None = None,
         on_status_change: Callable[[UIState, str], None] | None = None,
+        is_confirmation_fn: Callable[[], bool] | None = None,
         pause_event: threading.Event | None = None,
         shutdown_event: threading.Event | None = None,
     ) -> None:
@@ -37,6 +39,7 @@ class VoiceStateMachine:
         self.on_turn_metrics = on_turn_metrics
         self._status_observers: list[Callable[[UIStatusSnapshot], None]] = []
         self._on_status_change = on_status_change
+        self._is_confirmation_fn = is_confirmation_fn
         self.pause_event = pause_event or threading.Event()
         self.shutdown_event = shutdown_event or threading.Event()
         self.wake_listener = WakeWordListener()
@@ -83,18 +86,25 @@ class VoiceStateMachine:
         self._emit_status(UIState.ACTING, transcript[:40])
 
         t_brain = time.perf_counter()
-        reply = self.on_command(transcript)
+        display_text = self.on_command(transcript)
         brain_s = time.perf_counter() - t_brain
 
         tts_s = 0.0
         tts_first_audio_s: float | None = None
-        if reply:
-            print(f"[agent] {reply}")
-            t_tts = time.perf_counter()
-            maybe_first = self.audio_io.speak(reply)
-            tts_s = time.perf_counter() - t_tts
-            if isinstance(maybe_first, (int, float)):
-                tts_first_audio_s = float(maybe_first)
+        if display_text:
+            print(f"[agent] {display_text}")
+            is_confirm = bool(self._is_confirmation_fn()) if self._is_confirmation_fn else False
+            spoken_text = (
+                format_for_speech(display_text, is_confirmation=is_confirm)
+                if getattr(config, "SPEECH_SANITIZER_ENABLED", True)
+                else display_text
+            )
+            if spoken_text:
+                t_tts = time.perf_counter()
+                maybe_first = self.audio_io.speak(spoken_text)
+                tts_s = time.perf_counter() - t_tts
+                if isinstance(maybe_first, (int, float)):
+                    tts_first_audio_s = float(maybe_first)
 
         vad_wait_s = float(getattr(config, "END_OF_SPEECH_SILENCE", 1.0))
         est_start_s = vad_wait_s + stt_s + brain_s

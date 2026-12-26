@@ -53,6 +53,11 @@ TTS_PIPELINED = True
 TTS_MIN_CHUNK_CHARS = 24
 TTS_MAX_CHUNK_CHARS = 220
 
+# Spoken-channel sanitizer (display logs/cassettes/state remain unmodified)
+SPEECH_SANITIZER_ENABLED = True
+SPEECH_MAX_SENTENCES = 3
+SPEECH_MAX_CHARS = 420
+
 # Paths
 # Directories
 AUDIO_ASSETS_DIR = BASE_DIR / "assets" / "audio"
