@@ -59,7 +59,6 @@ MCP_TOOL_PERMISSIONS: dict[str, PermissionLevel] = {
     "github_list_commits": PermissionLevel.AUTO,
     "github_get_file_contents": PermissionLevel.AUTO,
     "github_list_issues": PermissionLevel.AUTO,
-    "local_notes_read_file": PermissionLevel.AUTO,
 
     # Write/side-effect tools (require voice confirmation)
     "github_create_issue": PermissionLevel.APPROVAL,

@@ -379,7 +379,7 @@ Press **`Ctrl+Alt+X`** from any window:
 ```text
 SentinelDesk/
 ├── pyproject.toml                   # Python 3.12+, uv dependencies, sentineldesk script
-├── project_specificationV4.md       # Design & architecture specification
+├── project_spec.md                  # Design & architecture specification
 ├── .env.example                     # Secret template (GROQ_API_KEY)
 ├── assets/
 │   ├── audio/                       # yes_sir.wav & any_work.wav
