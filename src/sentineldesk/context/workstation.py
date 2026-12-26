@@ -41,6 +41,8 @@ class WorkstationContext:
     indexed_items_preview: list[str] = field(default_factory=list)
     last_tool: str = ""
     last_target: str = ""
+    active_session_id: str = ""
+    active_session_title: str = ""
 
 
 def get_foreground_window_info() -> tuple[str, str]:
@@ -73,7 +75,12 @@ def get_foreground_window_info() -> tuple[str, str]:
         return "", ""
 
 
-def capture_workstation_context(last_tool: str = "", last_target: str = "") -> WorkstationContext:
+def capture_workstation_context(
+    last_tool: str = "",
+    last_target: str = "",
+    active_session_id: str = "",
+    active_session_title: str = "",
+) -> WorkstationContext:
     """Combines foreground window info with read-only active Playwright metadata."""
     raw_title, raw_proc = get_foreground_window_info()
     pw_ctx = browser_tools.get_active_browser_context()
@@ -91,6 +98,8 @@ def capture_workstation_context(last_tool: str = "", last_target: str = "") -> W
         indexed_items_preview=[sanitize_context_text(item, max_chars=100) for item in raw_preview],
         last_tool=sanitize_context_text(last_tool, max_chars=60),
         last_target=sanitize_context_text(last_target, max_chars=100),
+        active_session_id=sanitize_context_text(active_session_id, max_chars=80),
+        active_session_title=sanitize_context_text(active_session_title, max_chars=80),
     )
 
 

@@ -18,6 +18,7 @@ from sentineldesk.brain.providers import (
     resolve_llm_provider,
 )
 from sentineldesk.history.db import ActionHistoryDB
+from sentineldesk.history.sessions import SessionManager, SessionRecord
 from sentineldesk.mcp.bridge import MCPBridge
 from sentineldesk.mcp.config_loader import load_mcp_connections
 from sentineldesk.replay.cassette import CassetteRecorder, build_turn_record
@@ -86,6 +87,11 @@ def main(argv: list[str] | None = None) -> None:
 
     db = ActionHistoryDB()
     db.recover_after_crash()
+    session_manager = SessionManager(
+        config.HISTORY_DB_PATH,
+        idle_timeout_minutes=config.SESSION_IDLE_TIMEOUT_MINUTES,
+        new_on_startup=config.SESSION_NEW_ON_STARTUP,
+    )
 
     pause_event = threading.Event()
     shutdown_event = threading.Event()
@@ -155,9 +161,19 @@ def main(argv: list[str] | None = None) -> None:
         on_event=_on_graph_event,
         extra_tools=mcp_extra_tools or None,
     )
-    thread_config = _new_thread_config()
+    initial_session, _ = session_manager.ensure_active_session()
+    active_session: SessionRecord = initial_session
+    thread_config = {"configurable": {"thread_id": active_session.thread_id}}
     last_turn_meta: dict[str, Any] = {}
     pending_cassette_flush: dict[str, Any] | None = None
+
+    def _sync_thread(rec: SessionRecord) -> None:
+        nonlocal active_session, thread_config
+        active_session = rec
+        thread_config = {"configurable": {"thread_id": rec.thread_id}}
+        status_hub.update(session_id=rec.thread_id, session_title=rec.title)
+
+    status_hub.update(session_id=active_session.thread_id, session_title=active_session.title)
 
     def _extract_llm_turns(messages: list[Any]) -> list[dict[str, Any]]:
         turns: list[dict[str, Any]] = []
@@ -219,7 +235,16 @@ def main(argv: list[str] | None = None) -> None:
         resuming_interrupt = False
         try:
             state = graph.get_state(thread_config)
+            has_pending = bool(state.next)
+            ensured, rotated = session_manager.ensure_active_session(
+                has_pending_interrupt=has_pending,
+            )
+            if rotated or ensured.thread_id != active_session.thread_id:
+                _sync_thread(ensured)
+                state = graph.get_state(thread_config)
             prev_len = len(state.values.get("messages", [])) if state.values else 0
+            last_turn_meta["thread_id"] = active_session.thread_id
+            last_turn_meta["session_title"] = active_session.title
 
             if state.next:
                 resuming_interrupt = True
@@ -297,6 +322,9 @@ def main(argv: list[str] | None = None) -> None:
                 return str(payload.get("question", "Please confirm or cancel."))
 
             reply = normalize_message_text(result["messages"][-1].content)
+            if not resuming_interrupt:
+                updated_rec = session_manager.record_turn(active_session.thread_id, transcript)
+                _sync_thread(updated_rec)
             if open_cassette is not None:
                 open_cassette["final_response"] = reply
                 pending_cassette_flush = open_cassette
@@ -328,8 +356,8 @@ def main(argv: list[str] | None = None) -> None:
             _flush_cassette(pending_cassette_flush, timings=timing)
             pending_cassette_flush = None
 
-    def clear_pending_interrupt() -> None:
-        nonlocal open_cassette, thread_config
+    def cancel_pending_only() -> None:
+        nonlocal open_cassette
         try:
             state = graph.get_state(thread_config)
             if state.next:
@@ -338,14 +366,20 @@ def main(argv: list[str] | None = None) -> None:
                 graph.invoke(Command(resume="cancel"), thread_config)
                 if open_cassette is not None:
                     _merge_events(open_cassette, turn_events)
-                    open_cassette["final_response"] = "Action cancelled on session end."
+                    open_cassette["final_response"] = "Action cancelled on session change."
                     _flush_cassette(open_cassette)
                     open_cassette = None
-        except Exception as exc:  # noqa: BLE001 - cleanup must not crash shutdown
+        except Exception as exc:  # noqa: BLE001 - cleanup must not crash session switch
             print(f"[warn] Failed to clear pending interrupt ({type(exc).__name__}): {exc}")
-        finally:
-            # Start the next wake session with a clean thread so old topics never leak in.
-            thread_config = _new_thread_config()
+
+    def clear_pending_interrupt() -> None:
+        cancel_pending_only()
+
+    def _handle_tray_new_session() -> None:
+        cancel_pending_only()
+        rec = session_manager.create_session()
+        _sync_thread(rec)
+        status_hub.update(UIState.IDLE, detail="New session")
 
     def _on_status_change(state: UIState, detail: str) -> None:
         status_hub.update(
@@ -377,6 +411,7 @@ def main(argv: list[str] | None = None) -> None:
         tray = SystemTrayController(
             on_toggle_pause=_handle_tray_pause,
             on_emergency_stop=_handle_tray_stop,
+            on_new_session=_handle_tray_new_session,
             on_quit=_handle_tray_quit,
         )
         status_hub.subscribe(tray.on_status_update)
@@ -396,6 +431,9 @@ def main(argv: list[str] | None = None) -> None:
         on_turn_metrics=record_turn_metrics,
         on_status_change=_on_status_change,
         is_confirmation_fn=lambda: bool(last_turn_meta.get("paused_for_approval", False)),
+        session_manager=session_manager,
+        on_cancel_pending=cancel_pending_only,
+        on_thread_change=_sync_thread,
         pause_event=pause_event,
         shutdown_event=shutdown_event,
     )

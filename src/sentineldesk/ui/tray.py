@@ -42,12 +42,14 @@ class SystemTrayController:
         *,
         on_toggle_pause: Callable[[bool], None] | None = None,
         on_emergency_stop: Callable[[], None] | None = None,
+        on_new_session: Callable[[], None] | None = None,
         on_quit: Callable[[], None] | None = None,
         logs_dir: Path | None = None,
         icon_factory: Callable[..., Any] | None = None,
     ) -> None:
         self._on_toggle_pause = on_toggle_pause
         self._on_emergency_stop = on_emergency_stop
+        self._on_new_session = on_new_session
         self._on_quit = on_quit
         self._logs_dir = Path(logs_dir) if logs_dir is not None else config.LOGS_DIR
         self._icon_factory = icon_factory
@@ -66,6 +68,10 @@ class SystemTrayController:
         if self._on_toggle_pause is not None:
             self._on_toggle_pause(self.paused)
         self._refresh_icon()
+
+    def handle_new_session(self, _icon: Any = None, _item: Any = None) -> None:
+        if self._on_new_session is not None:
+            self._on_new_session()
 
     def handle_emergency_stop(self, _icon: Any = None, _item: Any = None) -> None:
         if self._on_emergency_stop is not None:
@@ -121,6 +127,7 @@ class SystemTrayController:
                     lambda _item: "Resume Listening" if self.paused else "Pause Listening",
                     self.handle_toggle_pause,
                 ),
+                pystray.MenuItem("New Session", self.handle_new_session),
                 pystray.MenuItem(
                     "Emergency Stop (Ctrl+Alt+X)",
                     self.handle_emergency_stop,

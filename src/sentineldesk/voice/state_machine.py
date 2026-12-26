@@ -10,6 +10,7 @@ from sentineldesk.ui.state import UIState, UIStatusSnapshot
 from sentineldesk.voice.audio_io import AudioIO
 from sentineldesk.voice.barge_in import BargeInMonitor, classify_barge_in_phrase
 from sentineldesk.voice.ducking import AudioDucker
+from sentineldesk.voice.session_commands import parse_session_command
 from sentineldesk.voice.speech_formatter import format_for_speech
 from sentineldesk.voice.wake_word import WakeWordListener
 
@@ -33,6 +34,9 @@ class VoiceStateMachine:
         on_turn_metrics: Callable[[dict[str, Any]], None] | None = None,
         on_status_change: Callable[[UIState, str], None] | None = None,
         is_confirmation_fn: Callable[[], bool] | None = None,
+        session_manager: Any | None = None,
+        on_cancel_pending: Callable[[], None] | None = None,
+        on_thread_change: Callable[[Any], None] | None = None,
         pause_event: threading.Event | None = None,
         shutdown_event: threading.Event | None = None,
     ) -> None:
@@ -42,6 +46,9 @@ class VoiceStateMachine:
         self._status_observers: list[Callable[[UIStatusSnapshot], None]] = []
         self._on_status_change = on_status_change
         self._is_confirmation_fn = is_confirmation_fn
+        self.session_manager = session_manager
+        self._on_cancel_pending = on_cancel_pending
+        self._on_thread_change = on_thread_change
         self.pause_event = pause_event or threading.Event()
         self.shutdown_event = shutdown_event or threading.Event()
         self.wake_listener = WakeWordListener()
@@ -114,6 +121,54 @@ class VoiceStateMachine:
         first_s = float(maybe_first) if isinstance(maybe_first, (int, float)) else None
         return first_s, barge_in_event.is_set()
 
+    def _handle_session_command(self, transcript: str) -> str | None:
+        """Handles explicit voice session commands with 0 LLM calls. Returns reply or None."""
+        sm = getattr(self, "session_manager", None)
+        if sm is None:
+            return None
+        cmd = parse_session_command(transcript)
+        if cmd is None:
+            return None
+
+        cancel_pending = getattr(self, "_on_cancel_pending", None)
+        on_change = getattr(self, "_on_thread_change", None)
+
+        if cmd.action == "new":
+            if cancel_pending is not None:
+                cancel_pending()
+            rec = sm.create_session()
+            if on_change is not None:
+                on_change(rec)
+            return "Started a new session."
+
+        if cmd.action == "current":
+            active = sm.get_active_session()
+            if active is None:
+                return "There is no active session yet."
+            return f"You are in session: {active.title}."
+
+        if cmd.action == "list":
+            items = sm.list_sessions(limit=3, include_archived=False)
+            if not items:
+                return "You have no saved sessions yet."
+            summary = ", ".join(f"{i}. {s.title}" for i, s in enumerate(items, start=1))
+            return f"Recent sessions: {summary}."
+
+        if cmd.action == "switch":
+            if cancel_pending is not None:
+                cancel_pending()
+            matched, match_type, candidates = sm.switch_session(cmd.target)
+            if matched is not None:
+                if on_change is not None:
+                    on_change(matched)
+                return f"Switched to session: {matched.title}."
+            if match_type == "ambiguous" and candidates:
+                opts = " or ".join(c.title for c in candidates[:3])
+                return f"Did you mean {opts}? Please say which session to switch to."
+            return f"I couldn't find a session matching '{cmd.target}'."
+
+        return None
+
     def _handle_command(
         self,
         transcript: str,
@@ -124,6 +179,18 @@ class VoiceStateMachine:
     ) -> None:
         print(f"[user] {transcript}")
         self._emit_status(UIState.ACTING, transcript[:40])
+
+        session_reply = self._handle_session_command(transcript)
+        if session_reply is not None:
+            print(f"[agent] {session_reply}")
+            spoken = (
+                format_for_speech(session_reply)
+                if getattr(config, "SPEECH_SANITIZER_ENABLED", True)
+                else session_reply
+            )
+            if spoken:
+                self._speak_with_optional_barge_in(spoken, allow_barge_in=False)
+            return
 
         t_brain = time.perf_counter()
         display_text = self.on_command(transcript)

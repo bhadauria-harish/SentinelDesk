@@ -15,7 +15,7 @@ from sentineldesk.tools import (
 
 
 @pytest.fixture(autouse=True)
-def _block_live_external_services(monkeypatch):
+def _block_live_external_services(monkeypatch, tmp_path):
     def _blocked_gmail():
         raise RuntimeError(
             "Live Gmail access is blocked in pytest. Mock gmail_tools._get_gmail_service or TOOL_MAP['send_email']."
@@ -61,6 +61,8 @@ def _block_live_external_services(monkeypatch):
     monkeypatch.setattr(config, "UI_TRAY_ENABLED", False, raising=False)
     monkeypatch.setattr(config, "UI_STATUS_PILL_ENABLED", False, raising=False)
     monkeypatch.setattr(config, "BARGE_IN_ENABLED", False, raising=False)
+    monkeypatch.setattr(config, "HISTORY_DB_PATH", tmp_path / "isolated_history.db", raising=False)
+    monkeypatch.setattr(config, "CHECKPOINTS_DB", tmp_path / "isolated_checkpoints.db", raising=False)
     monkeypatch.setattr(MCPBridge, "connect", _blocked_mcp_connect)
     monkeypatch.setattr(fallback_module, "_create_ollama_fallback_llm", _blocked_ollama_fallback)
     monkeypatch.setattr(workstation_module, "get_foreground_window_info", lambda: ("", ""))

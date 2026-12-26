@@ -29,6 +29,8 @@ class UIStatusSnapshot:
     detail: str = ""
     gmail_dry_run: bool = True
     using_fallback: bool = False
+    session_id: str = ""
+    session_title: str = ""
 
 
 StatusObserver = Callable[[UIStatusSnapshot], None]
@@ -64,6 +66,8 @@ class StatusHub:
         detail: str | None = None,
         gmail_dry_run: bool | None = None,
         using_fallback: bool | None = None,
+        session_id: str | None = None,
+        session_title: str | None = None,
     ) -> UIStatusSnapshot:
         with self._lock:
             current = self._snapshot
@@ -75,6 +79,10 @@ class StatusHub:
                 ),
                 using_fallback=(
                     using_fallback if using_fallback is not None else current.using_fallback
+                ),
+                session_id=session_id if session_id is not None else current.session_id,
+                session_title=(
+                    session_title if session_title is not None else current.session_title
                 ),
             )
             self._snapshot = next_snapshot

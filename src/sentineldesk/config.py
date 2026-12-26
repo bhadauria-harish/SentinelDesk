@@ -94,6 +94,12 @@ HISTORY_DB_PATH = DATA_DIR / "history.db"
 CHECKPOINTS_DB = DATA_DIR / "checkpoints.db"
 CHECKPOINT_STRICT_MSGPACK = True
 
+# Persistent SQLite session & thread manager
+SESSION_IDLE_TIMEOUT_MINUTES = 15
+SESSION_NEW_ON_STARTUP = True
+SESSION_TITLE_MAX_CHARS = 60
+SESSION_LIST_DEFAULT_LIMIT = 15
+
 # Deterministic replay cassettes (gitignored under data/)
 CASSETTES_DIR = DATA_DIR / "cassettes"
 RECORD_CASSETTES = True
