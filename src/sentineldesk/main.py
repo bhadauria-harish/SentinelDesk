@@ -516,6 +516,7 @@ def main(argv: list[str] | None = None) -> None:
         pause_event=pause_event,
         shutdown_event=shutdown_event,
     )
+    register_stop_callback(vm.ducker.restore)
 
     if use_island and qt_app is not None and qt_timer_cls is not None:
         try:
@@ -593,8 +594,10 @@ def main(argv: list[str] | None = None) -> None:
         request_stop()
         if voice_thread is not None and voice_thread.is_alive():
             voice_thread.join(timeout=3.0)
+        vm.ducker.restore()
         clear_pending_interrupt()
         stop_hotkey.stop()
+        unregister_stop_callback(vm.ducker.restore)
         unregister_stop_callback(sd.stop)
         close_browser_session()
         if island is not None:

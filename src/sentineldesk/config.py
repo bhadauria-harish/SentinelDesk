@@ -180,7 +180,19 @@ MIN_SPEECH_DURATION = 0.35     # Seconds of speech required (blocks clicks/cough
 END_OF_SPEECH_SILENCE = 1.0    # Trailing silence before stopping recording
 
 # Local Dismiss Words (bypass LLM completely)
-DISMISS_PHRASES = {"no", "no.", "nothing", "nothing.", "cancel", "go to sleep", "never mind"}
+DISMISS_PHRASES = {
+    "no",
+    "no.",
+    "nothing",
+    "nothing.",
+    "cancel",
+    "stop",
+    "stop.",
+    "go to sleep",
+    "never mind",
+    "nevermind",
+    "nevermind.",
+}
 
 
 class Secrets(BaseSettings):

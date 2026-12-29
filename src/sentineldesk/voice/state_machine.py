@@ -62,6 +62,7 @@ class VoiceStateMachine:
         self.shutdown_event = shutdown_event or threading.Event()
         self._wake_cancel_event = threading.Event()
         self._manual_listen_event = threading.Event()
+        self._end_session_event = threading.Event()
         self._state_lock = threading.Lock()
         self._speaking = False
         self._active_barge_in_event: threading.Event | None = None
@@ -88,6 +89,8 @@ class VoiceStateMachine:
             self._wake_cancel_event = threading.Event()
         if not hasattr(self, "_manual_listen_event"):
             self._manual_listen_event = threading.Event()
+        if not hasattr(self, "_end_session_event"):
+            self._end_session_event = threading.Event()
         if not hasattr(self, "_ui_confirm_event"):
             self._ui_confirm_event = threading.Event()
         if not hasattr(self, "_speaking"):
@@ -109,8 +112,9 @@ class VoiceStateMachine:
         self._wake_cancel_event.set()
 
     def trigger_ui_stop(self) -> str:
-        """Stops active TTS via barge-in, or triggers Emergency Stop when acting/planning."""
+        """Stops active TTS or planning immediately and ends the session so audio restores."""
         self._ensure_ui_hooks()
+        self._end_session_event.set()
         with self._state_lock:
             speaking = self._speaking
             active_event = self._active_barge_in_event
@@ -119,6 +123,10 @@ class VoiceStateMachine:
                 active_event.set()
             with contextlib.suppress(Exception):
                 sd.stop()
+            ducker = getattr(self, "ducker", None)
+            if ducker is not None:
+                with contextlib.suppress(Exception):
+                    ducker.restore()
             return "barge_in"
 
         with self._ui_confirm_lock:
@@ -133,6 +141,10 @@ class VoiceStateMachine:
         self._wake_cancel_event.set()
         with contextlib.suppress(Exception):
             sd.stop()
+        ducker = getattr(self, "ducker", None)
+        if ducker is not None:
+            with contextlib.suppress(Exception):
+                ducker.restore()
         return "emergency_stop"
 
     def begin_confirmation_wait(self) -> None:
@@ -464,7 +476,8 @@ class VoiceStateMachine:
                     )
                     return
 
-        if not barged_in or is_stop_requested():
+        self._ensure_ui_hooks()
+        if not barged_in or is_stop_requested() or self._end_session_event.is_set():
             return
 
         # Barge-in fired: mic stream from BargeInMonitor is already closed and joined.
@@ -511,13 +524,15 @@ class VoiceStateMachine:
 
         action, cleaned = classify_barge_in_phrase(interrupt_transcript or "")
         if action == "stop":
+            self._end_session_event.set()
             return
         if action == "listen":
             next_text, next_stt_s = self._capture_and_transcribe(config.FINAL_LISTEN_TIMEOUT)
-            if is_stop_requested():
+            if is_stop_requested() or self._end_session_event.is_set():
                 return
             next_action, next_cleaned = classify_barge_in_phrase(next_text or "")
             if next_action != "command":
+                self._end_session_event.set()
                 return
             cleaned = next_cleaned
             interrupt_stt_s = next_stt_s
@@ -569,21 +584,30 @@ class VoiceStateMachine:
         self._emit_status(UIState.LISTENING, "Listening...")
 
         with self.ducker:
+            self._end_session_event.clear()
             try:
                 # 1. GREET
                 self.audio_io.play_wav(config.YES_SIR_WAV)
+                if is_stop_requested() or self._end_session_event.is_set():
+                    return
 
                 # 2. LISTEN_PRIMARY (10s)
                 print(f"[LISTEN_PRIMARY] Waiting up to {config.PRIMARY_LISTEN_TIMEOUT}s...")
                 transcript, stt_s = self._capture_and_transcribe(config.PRIMARY_LISTEN_TIMEOUT)
+                if is_stop_requested() or self._end_session_event.is_set():
+                    return
 
                 # 3. NUDGE + LISTEN_FINAL (5s) if primary timed out
                 if transcript is None:
                     print("[NUDGE] No speech detected. Playing nudge...")
                     self.audio_io.play_wav(config.ANY_WORK_WAV)
+                    if is_stop_requested() or self._end_session_event.is_set():
+                        return
 
                     print(f"[LISTEN_FINAL] Waiting up to {config.FINAL_LISTEN_TIMEOUT}s...")
                     transcript, stt_s = self._capture_and_transcribe(config.FINAL_LISTEN_TIMEOUT)
+                    if is_stop_requested() or self._end_session_event.is_set():
+                        return
 
                 if transcript is None or self._is_dismiss(transcript):
                     print("[SLEEP] Dismissed or silent. Restoring audio.")
@@ -592,7 +616,12 @@ class VoiceStateMachine:
                 self._handle_command(transcript, stt_s)
 
                 # 4. FOLLOWUP loop (6s window, or CONFIRM_TIMEOUT while awaiting UI/voice approval)
-                while not self.pause_event.is_set() and not self.shutdown_event.is_set():
+                while (
+                    not self.pause_event.is_set()
+                    and not self.shutdown_event.is_set()
+                    and not is_stop_requested()
+                    and not self._end_session_event.is_set()
+                ):
                     with self._ui_confirm_lock:
                         awaiting_confirm = self._awaiting_confirmation
                     if awaiting_confirm:
