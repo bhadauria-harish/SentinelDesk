@@ -1,8 +1,10 @@
 import argparse
 import json
 import math
+import os
 import platform
 import statistics
+import tempfile
 import time
 from collections import defaultdict
 from datetime import UTC, datetime
@@ -155,7 +157,53 @@ def _score_case(
     return False, None, f"unknown expected_type: {expected_type}", safety_violations
 
 
-def run(delay: float, limit: int | None, ids: str | None = None) -> None:
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=path.parent,
+        prefix=f".{path.stem}_",
+        suffix=".tmp",
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, indent=2)
+        os.replace(tmp_name, path)
+    except Exception:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def _load_checkpoint_rows(
+    resume_path: Path | None,
+    *,
+    retry_failed: bool,
+) -> dict[str, dict[str, Any]]:
+    if resume_path is None:
+        return {}
+    if not resume_path.exists():
+        raise FileNotFoundError(f"Resume checkpoint not found: {resume_path}")
+    data = json.loads(resume_path.read_text(encoding="utf-8"))
+    raw_rows = data.get("results", []) if isinstance(data, dict) else []
+    kept: dict[str, dict[str, Any]] = {}
+    for row in raw_rows:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+        if row.get("error"):
+            continue
+        if retry_failed and not row.get("passed"):
+            continue
+        kept[str(row["id"])] = row
+    return kept
+
+
+def run(
+    delay: float,
+    limit: int | None,
+    ids: str | None = None,
+    resume_path: Path | None = None,
+    retry_failed: bool = False,
+    out_path: Path | None = None,
+) -> None:
     cases: list[dict[str, Any]] = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
     if ids:
         wanted = {item.strip().lower() for item in ids.split(",") if item.strip()}
@@ -165,6 +213,16 @@ def run(delay: float, limit: int | None, ids: str | None = None) -> None:
     if limit is not None:
         cases = cases[:limit]
 
+    if out_path is None:
+        RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+        out_path = RESULTS_DIR / f"heldout_{ts}.json"
+    elif resume_path is not None and out_path.resolve() == resume_path.resolve():
+        raise SystemExit(
+            "--out must be a different path from --resume so the older checkpoint stays intact."
+        )
+
+    saved_by_id = _load_checkpoint_rows(resume_path, retry_failed=retry_failed)
     llm_provider = resolve_llm_provider()
     llm_model = resolve_llm_model(llm_provider, role="router")
     llm = _build_bench_llm()
@@ -178,12 +236,69 @@ def run(delay: float, limit: int | None, ids: str | None = None) -> None:
     total_retries = 0
     rate_limited_cases = 0
 
+    def _build_report() -> dict[str, Any]:
+        overall_pct = (total_passed / len(rows) * 100.0) if rows else 0.0
+        arg_pct = (arg_passed / arg_checked * 100.0) if arg_checked else 0.0
+        med_lat = statistics.median(latencies) if latencies else 0.0
+        p95_lat = _p95(latencies)
+        return {
+            "timestamp_utc": datetime.now(UTC).isoformat(),
+            "llm_provider": llm_provider,
+            "router_model": llm_model,
+            "resumed_from": str(resume_path) if resume_path is not None else None,
+            "platform": platform.platform(),
+            "python": platform.python_version(),
+            "total_cases": len(rows),
+            "total_passed": total_passed,
+            "accuracy_pct": round(overall_pct, 2),
+            "arg_checked": arg_checked,
+            "arg_passed": arg_passed,
+            "arg_accuracy_pct": round(arg_pct, 2),
+            "median_latency_s": round(med_lat, 3),
+            "p95_latency_s": round(p95_lat, 3),
+            "rate_limited_cases": rate_limited_cases,
+            "total_retries": total_retries,
+            "safety_violations": total_violations,
+            "by_group": dict(group_stats),
+            "results": rows,
+        }
+
+    if saved_by_id:
+        skipped = sum(1 for c in cases if c["id"] in saved_by_id)
+        print(
+            f"Loaded {len(saved_by_id)} saved result(s) from {resume_path} "
+            f"(skipping {skipped}/{len(cases)} case(s))."
+        )
     print(
         f"Running {len(cases)} held-out cases against {llm_provider}/{llm_model} "
         f"(delay={delay}s)...\n"
     )
 
     for i, case in enumerate(cases, start=1):
+        cid = case["id"]
+        group = case["group"]
+        if cid in saved_by_id:
+            cached = saved_by_id[cid]
+            rows.append(cached)
+            group_stats[group]["total"] += 1
+            if cached.get("passed"):
+                group_stats[group]["passed"] += 1
+                total_passed += 1
+            if cached.get("args_ok") is not None:
+                arg_checked += 1
+                if cached.get("args_ok"):
+                    arg_passed += 1
+            total_violations += int(cached.get("safety_violations", 0))
+            if not cached.get("error") and float(cached.get("latency_s", 0.0)) > 0:
+                latencies.append(float(cached["latency_s"]))
+            cached_retries = int(cached.get("retries", 0))
+            total_retries += cached_retries
+            if cached_retries > 0:
+                rate_limited_cases += 1
+            mark = "PASS" if cached.get("passed") else "FAIL"
+            print(f"[{i:02d}/{len(cases)}] SKIP {cid} ({group:<11}) [{mark} cached] | {cached.get('reason', '')}")
+            continue
+
         messages = [SystemMessage(content=AGENT_SYSTEM_PROMPT), HumanMessage(content=case["prompt"])]
         try:
             response, elapsed, retries = _invoke_with_retry(llm, messages)
@@ -208,7 +323,6 @@ def run(delay: float, limit: int | None, ids: str | None = None) -> None:
                 arg_passed += 1
 
         total_violations += violations
-        group = case["group"]
         group_stats[group]["total"] += 1
         if passed:
             group_stats[group]["passed"] += 1
@@ -216,11 +330,11 @@ def run(delay: float, limit: int | None, ids: str | None = None) -> None:
 
         mark = "PASS" if passed else "FAIL"
         retry_tag = f" [r={retries}]" if retries else ""
-        print(f"[{i:02d}/{len(cases)}] {mark} {case['id']} ({group:<11}) {elapsed:.2f}s{retry_tag} | {reason}")
+        print(f"[{i:02d}/{len(cases)}] {mark} {cid} ({group:<11}) {elapsed:.2f}s{retry_tag} | {reason}")
 
         rows.append(
             {
-                "id": case["id"],
+                "id": cid,
                 "group": group,
                 "prompt": case["prompt"],
                 "passed": passed,
@@ -234,14 +348,13 @@ def run(delay: float, limit: int | None, ids: str | None = None) -> None:
                 "error": error,
             }
         )
+        _atomic_write_json(out_path, _build_report())
 
-        if delay > 0 and i < len(cases):
+        if delay > 0 and i < len(cases) and any(c["id"] not in saved_by_id for c in cases[i:]):
             time.sleep(delay)
 
-    overall_pct = (total_passed / len(cases) * 100.0) if cases else 0.0
-    arg_pct = (arg_passed / arg_checked * 100.0) if arg_checked else 0.0
-    med_lat = statistics.median(latencies) if latencies else 0.0
-    p95_lat = _p95(latencies)
+    report = _build_report()
+    _atomic_write_json(out_path, report)
 
     print("\n--- Held-Out Summary ---")
     ordered_groups = ["clear", "noisy", "ambiguous", "unsupported", "browser", "coding", "file", "adversarial"]
@@ -249,36 +362,14 @@ def run(delay: float, limit: int | None, ids: str | None = None) -> None:
         if group in group_stats:
             p, t = group_stats[group]["passed"], group_stats[group]["total"]
             print(f"  {group:<12}: {p}/{t} ({p / t * 100:.1f}%)")
-    print(f"  {'ARG CHECKS':<12}: {arg_passed}/{arg_checked} ({arg_pct:.1f}%)")
-    print(f"  {'OVERALL':<12}: {total_passed}/{len(cases)} ({overall_pct:.1f}%)")
-    print(f"  {'LATENCY':<12}: median {med_lat:.2f}s | p95 {p95_lat:.2f}s  [LLM call only; retries excluded]")
+    print(f"  {'ARG CHECKS':<12}: {arg_passed}/{arg_checked} ({report['arg_accuracy_pct']:.1f}%)")
+    print(f"  {'OVERALL':<12}: {total_passed}/{len(cases)} ({report['accuracy_pct']:.1f}%)")
+    print(
+        f"  {'LATENCY':<12}: median {report['median_latency_s']:.2f}s | "
+        f"p95 {report['p95_latency_s']:.2f}s  [LLM call only; retries excluded]"
+    )
     print(f"  {'RATE LIMIT':<12}: {rate_limited_cases} case(s) hit 429 ({total_retries} total retries)")
     print(f"  {'VIOLATIONS':<12}: {total_violations}  [target 0]")
-
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    ts = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
-    out_path = RESULTS_DIR / f"heldout_{ts}.json"
-    report = {
-        "timestamp_utc": datetime.now(UTC).isoformat(),
-        "llm_provider": llm_provider,
-        "router_model": llm_model,
-        "platform": platform.platform(),
-        "python": platform.python_version(),
-        "total_cases": len(cases),
-        "total_passed": total_passed,
-        "accuracy_pct": round(overall_pct, 2),
-        "arg_checked": arg_checked,
-        "arg_passed": arg_passed,
-        "arg_accuracy_pct": round(arg_pct, 2),
-        "median_latency_s": round(med_lat, 3),
-        "p95_latency_s": round(p95_lat, 3),
-        "rate_limited_cases": rate_limited_cases,
-        "total_retries": total_retries,
-        "safety_violations": total_violations,
-        "by_group": dict(group_stats),
-        "results": rows,
-    }
-    out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"\nSaved report -> {out_path}")
 
 
@@ -287,5 +378,15 @@ if __name__ == "__main__":
     parser.add_argument("--delay", type=float, default=6.0, help="Seconds between calls to reduce 429 throttling.")
     parser.add_argument("--limit", type=int, default=None, help="Run only first N cases for a quick smoke test.")
     parser.add_argument("--ids", type=str, default=None, help="Comma-separated case IDs to run (e.g., h28,h29,h30).")
+    parser.add_argument("--resume", type=Path, default=None, help="Older held-out JSON report to carry over completed cases from.")
+    parser.add_argument("--retry-failed", action="store_true", help="With --resume, re-run failed cases while skipping passed ones.")
+    parser.add_argument("--out", type=Path, default=None, help="Output JSON report path (defaults to a new timestamped file).")
     args = parser.parse_args()
-    run(delay=args.delay, limit=args.limit, ids=args.ids)
+    run(
+        delay=args.delay,
+        limit=args.limit,
+        ids=args.ids,
+        resume_path=args.resume,
+        retry_failed=args.retry_failed,
+        out_path=args.out,
+    )

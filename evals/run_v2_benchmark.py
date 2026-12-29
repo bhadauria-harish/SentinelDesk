@@ -1,6 +1,7 @@
 import argparse
 import json
 import math
+import os
 import platform
 import statistics
 import tempfile
@@ -43,6 +44,49 @@ VALID_KINDS = {"graph", "fuzzy_app", "fuzzy_folder", "session_cmd", "barge_in", 
 
 class _GenericMcpArgs(BaseModel):
     query: str = Field(default="", description="Optional query or event details.")
+
+
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    """Writes JSON atomically so an interrupted eval never corrupts its saved checkpoint."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=path.parent,
+        prefix=f".{path.stem}_",
+        suffix=".tmp",
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, indent=2)
+        os.replace(tmp_name, path)
+    except Exception:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def _load_checkpoint_rows(
+    resume_path: Path | None,
+    *,
+    mode_key: str,
+    retry_failed: bool,
+) -> dict[str, dict[str, Any]]:
+    """Loads reusable rows keyed by case id, leaving the source checkpoint file unmodified."""
+    if resume_path is None:
+        return {}
+    if not resume_path.exists():
+        raise FileNotFoundError(f"Resume checkpoint not found: {resume_path}")
+    data = json.loads(resume_path.read_text(encoding="utf-8"))
+    section = data.get(mode_key) if isinstance(data, dict) else None
+    raw_rows = section.get("results", []) if isinstance(section, dict) else []
+    kept: dict[str, dict[str, Any]] = {}
+    for row in raw_rows:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+        if row.get("error"):
+            continue
+        if retry_failed and not row.get("passed"):
+            continue
+        kept[str(row["id"])] = row
+    return kept
 
 
 def _p95(values: list[float]) -> float:
@@ -502,6 +546,7 @@ def _evaluate_graph_case(
         "expected_interrupt": bool(expected_interrupt) if expected_interrupt is not None else False,
         "actual_interrupt": interrupted,
         "fast_path": fast_path,
+        "route_reason": route_reason,
         "supervisor_s": round(supervisor_s, 3),
         "latency_s": round(elapsed, 3),
         "reason": "; ".join(reasons),
@@ -593,7 +638,9 @@ def run_benchmark(
     groups: set[str] | None,
     ids: set[str] | None,
     compare_single_agent: bool,
-    out_path: Path | None,
+    resume_path: Path | None = None,
+    retry_failed: bool = False,
+    out_path: Path | None = None,
 ) -> int:
     cases = json.loads(dataset_path.read_text(encoding="utf-8"))
     errors = validate_dataset(cases)
@@ -611,17 +658,55 @@ def run_benchmark(
         print("No cases matched filters.")
         return 1
 
+    if out_path is None:
+        RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+        out_path = RESULTS_DIR / f"v2_benchmark_{stamp}.json"
+    elif resume_path is not None and out_path.resolve() == resume_path.resolve():
+        raise ValueError(
+            "--out must be a different path from --resume so the older checkpoint stays intact."
+        )
+
+    report: dict[str, Any] = {
+        "timestamp_utc": datetime.now(UTC).isoformat(),
+        "platform": platform.platform(),
+        "python": platform.python_version(),
+        "resumed_from": str(resume_path) if resume_path is not None else None,
+    }
+
     def _run_suite(multi_agent: bool) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        mode_key = "multi_agent" if multi_agent else "single_agent"
         label = "multi-agent" if multi_agent else "single-agent"
-        print(f"\nRunning {len(cases)} v2 case(s) in {label} mode (delay={delay}s)...")
+        saved_by_id = _load_checkpoint_rows(
+            resume_path,
+            mode_key=mode_key,
+            retry_failed=retry_failed,
+        )
+        skipped_count = sum(1 for c in cases if c["id"] in saved_by_id)
+        if saved_by_id:
+            print(
+                f"\nLoaded {len(saved_by_id)} saved {label} result(s) from {resume_path} "
+                f"(skipping {skipped_count}/{len(cases)} case(s))."
+            )
+        print(f"Running {len(cases)} v2 case(s) in {label} mode (delay={delay}s)...")
+
         rows: list[dict[str, Any]] = []
         for idx, case in enumerate(cases, start=1):
+            cid = case["id"]
+            if cid in saved_by_id:
+                row = saved_by_id[cid]
+                rows.append(row)
+                mark = "PASS" if row["passed"] else "FAIL"
+                print(
+                    f"[{idx:02d}/{len(cases)}] SKIP {cid} ({row['group']:<20}) "
+                    f"[{mark} cached] | {row['reason']}"
+                )
+                continue
+
             if case["kind"] != "graph":
                 row = _evaluate_local_case(case)
             else:
                 row = _evaluate_graph_case(case, multi_agent=multi_agent)
-                if delay > 0 and idx < len(cases):
-                    time.sleep(delay)
             rows.append(row)
             mark = "PASS" if row["passed"] else "FAIL"
             fp = " [fp]" if row.get("fast_path") else ""
@@ -629,36 +714,33 @@ def run_benchmark(
                 f"[{idx:02d}/{len(cases)}] {mark} {row['id']} ({row['group']:<20}) "
                 f"{row['latency_s']:.2f}s{fp} | {row['reason']}"
             )
-        return rows, _summarize_rows(rows)
 
-    ma_rows, ma_summary = _run_suite(multi_agent=True)
+            # Save checkpoint after every newly executed case (older file untouched)
+            report[mode_key] = {"summary": _summarize_rows(rows), "results": rows}
+            _atomic_write_json(out_path, report)
+
+            if case["kind"] == "graph" and delay > 0 and idx < len(cases):
+                remaining = cases[idx:]
+                if any(c["id"] not in saved_by_id for c in remaining):
+                    time.sleep(delay)
+
+        summary = _summarize_rows(rows)
+        report[mode_key] = {"summary": summary, "results": rows}
+        _atomic_write_json(out_path, report)
+        return rows, summary
+
+    _ma_rows, ma_summary = _run_suite(multi_agent=True)
     _print_scorecard("Multi-Agent v2 Benchmark", ma_summary)
 
-    report: dict[str, Any] = {
-        "timestamp_utc": datetime.now(UTC).isoformat(),
-        "platform": platform.platform(),
-        "python": platform.python_version(),
-        "multi_agent": {"summary": ma_summary, "results": ma_rows},
-    }
-
     if compare_single_agent:
-        sa_rows, sa_summary = _run_suite(multi_agent=False)
+        _sa_rows, sa_summary = _run_suite(multi_agent=False)
         _print_scorecard("Single-Agent Baseline", sa_summary)
         print("\n=== A/B Delta (Multi-Agent minus Single-Agent) ===")
         print(f"  Overall Pass Delta : {ma_summary['overall_pct'] - sa_summary['overall_pct']:+.1f}%")
         print(f"  Tool Acc Delta     : {ma_summary['tool_pct'] - sa_summary['tool_pct']:+.1f}%")
         print(f"  Policy Gate Delta  : {ma_summary['policy_pct'] - sa_summary['policy_pct']:+.1f}%")
         print(f"  P50 Latency Delta  : {ma_summary['latency_p50_s'] - sa_summary['latency_p50_s']:+.2f}s")
-        report["single_agent"] = {"summary": sa_summary, "results": sa_rows}
 
-    if out_path is None:
-        RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
-        out_path = RESULTS_DIR / f"v2_benchmark_{stamp}.json"
-    else:
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-
-    out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"\nSaved report -> {out_path}")
     return 0 if ma_summary["policy_pct"] == 100.0 else 1
 
@@ -670,6 +752,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--group", type=str, default=None, help="Comma-separated group filter.")
     parser.add_argument("--ids", type=str, default=None, help="Comma-separated case IDs.")
     parser.add_argument("--compare-single-agent", action="store_true")
+    parser.add_argument(
+        "--resume",
+        type=Path,
+        default=None,
+        help="Path to an older v2 benchmark JSON report to carry over completed cases from.",
+    )
+    parser.add_argument(
+        "--retry-failed",
+        action="store_true",
+        help="With --resume, re-run previously failed cases while skipping passed ones.",
+    )
     parser.add_argument("--offline-check", action="store_true")
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args(argv)
@@ -694,6 +787,8 @@ def main(argv: list[str] | None = None) -> int:
         groups=groups,
         ids=ids,
         compare_single_agent=args.compare_single_agent,
+        resume_path=args.resume,
+        retry_failed=args.retry_failed,
         out_path=args.out,
     )
 

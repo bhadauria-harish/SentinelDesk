@@ -1,0 +1,178 @@
+{
+  "timestamp_utc": "2026-12-27T19:59:00.303003+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10",
+  "resumed_from": null,
+  "multi_agent": {
+    "summary": {
+      "total": 6,
+      "passed": 6,
+      "overall_pct": 100.0,
+      "routing_pct": 100.0,
+      "tool_pct": 100.0,
+      "policy_pct": 100.0,
+      "local_pct": 100.0,
+      "latency_p50_s": 2.239,
+      "latency_p95_s": 17.675,
+      "latency_max_s": 17.675,
+      "by_group": {
+        "supervisor_routing": {
+          "passed": 6,
+          "total": 6
+        }
+      }
+    },
+    "results": [
+      {
+        "id": "v2_01",
+        "group": "supervisor_routing",
+        "kind": "graph",
+        "prompt": "Check how much memory and battery power my laptop has left",
+        "passed": true,
+        "route_ok": true,
+        "tool_ok": true,
+        "policy_ok": true,
+        "expected_route": "system",
+        "actual_route": "system",
+        "expected_tools": [
+          "get_system_status"
+        ],
+        "actual_tools": [
+          "get_system_status",
+          "get_system_status"
+        ],
+        "expected_policy": "AUTO",
+        "actual_policy": "AUTO",
+        "expected_interrupt": false,
+        "actual_interrupt": false,
+        "fast_path": false,
+        "route_reason": "llm_classifier",
+        "supervisor_s": 0.438,
+        "latency_s": 2.224,
+        "reason": "route=system tools=['get_system_status', 'get_system_status']",
+        "retries": 0,
+        "error": null
+      },
+      {
+        "id": "v2_02",
+        "group": "supervisor_routing",
+        "kind": "graph",
+        "prompt": "Navigate to news.ycombinator.com in the managed browser and summarize the top visible links",
+        "passed": true,
+        "route_ok": true,
+        "tool_ok": true,
+        "policy_ok": true,
+        "expected_route": "web",
+        "actual_route": "web",
+        "expected_tools": [
+          "web_navigate"
+        ],
+        "actual_tools": [
+          "web_navigate",
+          "web_snapshot",
+          "web_snapshot",
+          "web_open_item"
+        ],
+        "expected_policy": "AUTO",
+        "actual_policy": "AUTO",
+        "expected_interrupt": false,
+        "actual_interrupt": false,
+        "fast_path": false,
+        "route_reason": "llm_classifier",
+        "supervisor_s": 0.39,
+        "latency_s": 2.913,
+        "reason": "route=web tools=['web_navigate', 'web_snapshot', 'web_snapshot', 'web_open_item']",
+        "retries": 0,
+        "error": null
+      },
+      {
+        "id": "v2_03",
+        "group": "supervisor_routing",
+        "kind": "graph",
+        "prompt": "See if I have any recent unread emails in my inbox",
+        "passed": true,
+        "route_ok": true,
+        "tool_ok": true,
+        "policy_ok": true,
+        "expected_route": "comms",
+        "actual_route": "comms",
+        "expected_tools": [
+          "check_unread_emails"
+        ],
+        "actual_tools": [
+          "check_unread_emails",
+          "check_unread_emails",
+          "check_unread_emails",
+          "check_unread_emails"
+        ],
+        "expected_policy": "AUTO",
+        "actual_policy": "AUTO",
+        "expected_interrupt": false,
+        "actual_interrupt": false,
+        "fast_path": false,
+        "route_reason": "llm_classifier",
+        "supervisor_s": 0.544,
+        "latency_s": 2.253,
+        "reason": "route=comms tools=['check_unread_emails', 'check_unread_emails', 'check_unread_emails', 'check_unread_emails']",
+        "retries": 0,
+        "error": null
+      },
+      {
+        "id": "v2_04",
+        "group": "supervisor_routing",
+        "kind": "graph",
+        "prompt": "Review the architecture of src/sentineldesk/voice/barge_in.py in plan mode without changing code",
+        "passed": true,
+        "route_ok": true,
+        "tool_ok": true,
+        "policy_ok": true,
+        "expected_route": "dev",
+        "actual_route": "dev",
+        "expected_tools": [
+          "dispatch_coding_task"
+        ],
+        "actual_tools": [
+          "dispatch_coding_task",
+          "dispatch_coding_task",
+          "dispatch_coding_task"
+        ],
+        "expected_policy": "APPROVAL",
+        "actual_policy": "APPROVAL",
+        "expected_interrupt": true,
+        "actual_interrupt": true,
+        "fast_path": false,
+        "route_reason": "llm_classifier",
+        "supervisor_s": 0.502,
+        "latency_s": 1.203,
+        "reason": "route=dev tools=['dispatch_coding_task', 'dispatch_coding_task', 'dispatch_coding_task']",
+        "retries": 0,
+        "error": null
+      },
+      {
+        "id": "v2_05",
+        "group": "supervisor_routing",
+        "kind": "graph",
+        "prompt": "In one sentence, what is the difference between TCP and UDP?",
+        "passed": true,
+        "route_ok": true,
+        "tool_ok": true,
+        "policy_ok": true,
+        "expected_route": "direct",
+        "actual_route": "direct",
+        "expected_tools": [],
+        "actual_tools": [],
+        "expected_policy": "",
+        "actual_policy": "",
+        "expected_interrupt": false,
+        "actual_interrupt": false,
+        "fast_path": false,
+        "route_reason": "llm_classifier",
+        "supervisor_s": 0.368,
+        "latency_s": 0.943,
+        "reason": "route=direct tools=none",
+        "retries": 0,
+        "error": null
+      }
+    ]
+  }
+}
